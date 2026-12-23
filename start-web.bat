@@ -4,7 +4,7 @@ cd /d "%~dp0"
 
 if not exist ".venv\Scripts\python.exe" (
   echo First run: preparing Python. This can take a few minutes.
-  py -3 -m venv .venv || goto nopython
+  py -3.13 -m venv .venv 2>nul || py -3.14 -m venv .venv 2>nul || py -3.12 -m venv .venv 2>nul || goto nopython
 )
 
 ".venv\Scripts\python.exe" -m pip install --quiet --disable-pip-version-check -r web\requirements.txt || goto failed
@@ -19,7 +19,7 @@ goto failed
 
 :nopython
 echo.
-echo Python was not found. Install it from https://www.python.org/downloads/
+echo Python 3.13 was not found. Install it from https://www.python.org/downloads/latest/python3.13
 echo then double-click this file again.
 pause
 exit /b 1

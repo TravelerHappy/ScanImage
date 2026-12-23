@@ -94,7 +94,7 @@ function showResult(data) {
     list.append(row);
   }
   parts.push(list);
-  parts.push(el("p", `ตรวจด้วย ${data.model_name} ใช้เวลา ${data.milliseconds} มิลลิวินาที เปอร์เซ็นต์คือความมั่นใจของโมเดล ไม่ใช่โอกาสที่จะถูก`, "muted"));
+  parts.push(el("p", `ตรวจด้วย ${data.model_name} ใช้เวลา ${data.milliseconds} มิลลิวินาที เปอร์เซ็นต์คือความมั่นใจของโมเดล ไม่ใช่โอกาสที่จะถูก และเทียบข้ามโมเดลไม่ได้`, "muted"));
   box.replaceChildren(...parts);
   box.hidden = false;
   box.focus({ preventScroll: true });
@@ -116,8 +116,8 @@ async function loadModels() {
     input.disabled = !model.ready;
     input.addEventListener("change", updateButton);
     let note = model.summary;
-    if (!model.ready) note = "ยังไม่พร้อมใช้ เพราะยังไม่มีไฟล์โมเดล";
-    else if (model.accuracy) note += ` ${model.accuracy}`;
+    if (!model.ready) note = "ยังไม่พร้อมใช้ เพราะโหลดไฟล์โมเดลไม่ได้";
+    else if (model.accuracy !== null) note += ` (ถูก ${Math.round(model.accuracy * 100)}% กับภาพจำลองชุดทดสอบ)`;
     label.append(input, el("strong", model.name), el("small", note));
     return label;
   }));

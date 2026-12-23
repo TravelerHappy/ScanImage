@@ -24,7 +24,7 @@ def seen(monkeypatch):
         top = 0.91 if sure else 0.19
         return [(1 - top) / 9] * 3 + [top] + [(1 - top) / 9] * 6
 
-    monkeypatch.setitem(web.models, "fake", Model("fake", "Fake", "", lambda: predict))
+    monkeypatch.setitem(web.models, "fake", Model("fake", "Fake", "", lambda: predict, threshold=0.5))
     monkeypatch.setitem(web.models, "missing", Model("missing", "Missing", "", _missing))
     return images
 
@@ -106,3 +106,11 @@ def test_image_never_touches_disk_or_log(seen, monkeypatch, caplog):
     assert len(out.getvalue()) > 1_000_000
     assert send(out.getvalue()).status_code == 200
     assert "PNG" not in caplog.text
+
+
+def test_every_real_model_loads_and_answers():
+    """ใช้โมเดลจริง: ต้องโหลดได้ครบ และตอบความน่าจะเป็นที่รวมกันได้ 1"""
+    for name, model in web.models.items():
+        assert model.ready, name
+        body = send(picture((300, 500)), name).json()
+        assert sum(p["probability"] for p in body["predictions"]) == pytest.approx(1, abs=1e-3)

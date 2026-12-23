@@ -1,56 +1,56 @@
 """โหลดโมเดลทั้ง 3 ตัว และให้เว็บเรียกใช้แบบเดียวกันหมด
 
 ทุกโมเดลมี predict(รูป RGB) ที่คืนความน่าจะเป็น 10 ค่า เรียงตาม CLASSES
-โมเดลที่ยังไม่มีไฟล์จะมี ready เป็น False และเว็บจะไม่ให้เลือก
+โมเดลที่โหลดไม่ได้จะมี ready เป็น False และเว็บจะไม่ให้เลือก
 """
+import json
 import logging
+import sys
 from pathlib import Path
 
-MODELS_DIR = Path(__file__).parent.parent / "models"
+ROOT = Path(__file__).parent.parent
+MODELS_DIR = ROOT / "models"
+THRESHOLDS = Path(__file__).parent / "thresholds.json"
 
-CLASSES = [
-    {"id": "transfer_slip", "th": "สลิปโอนเงิน", "en": "Transfer slip"},
-    {"id": "receipt", "th": "ใบเสร็จรับเงิน", "en": "Receipt"},
-    {"id": "invoice", "th": "ใบแจ้งหนี้", "en": "Invoice"},
-    {"id": "tax_invoice", "th": "ใบกำกับภาษี", "en": "Tax invoice"},
-    {"id": "passbook", "th": "หน้าสมุดบัญชีธนาคาร", "en": "Passbook page"},
-    {"id": "cheque", "th": "เช็ค", "en": "Cheque"},
-    {"id": "bank_statement", "th": "รายการเดินบัญชี", "en": "Bank statement"},
-    {"id": "credit_card_statement", "th": "ใบแจ้งยอดบัตรเครดิต", "en": "Credit card statement"},
-    {"id": "payslip", "th": "สลิปเงินเดือน", "en": "Payslip"},
-    {"id": "withholding_tax", "th": "หนังสือรับรองหักภาษี ณ ที่จ่าย (50 ทวิ)", "en": "Withholding tax certificate"},
-]
+# ใช้โค้ดเตรียมรูปชุดเดียวกับตอนเทรน ถ้าเตรียมไม่เหมือนกัน โมเดลจะตอบผิด
+sys.path.insert(0, str(ROOT / "training"))
 
+SUMMARIES = {
+    "vit": "แบ่งรูปเป็นช่องเล็ก ๆ แล้วดูว่าแต่ละช่องสัมพันธ์กันอย่างไร",
+    "svm_hog": "สรุปทิศทางของเส้นในรูปเป็นตัวเลข แล้วหาเส้นแบ่งระหว่างประเภท",
+    "rf_hog": "ใช้ตัวเลขจาก HOG เหมือน SVM แต่ให้ต้นไม้ตัดสินใจหลายต้นช่วยกันโหวต",
+}
+
+INFO = json.loads((MODELS_DIR / "models.json").read_text(encoding="utf-8"))
+CLASSES = INFO["classes"]
 log = logging.getLogger("scanimage")
 
 
 class Model:
-    def __init__(self, id, name, summary, load, threshold=0.6, accuracy=None):
+    def __init__(self, id, name, summary, load, threshold=0.0, accuracy=None):
         self.id, self.name, self.summary = id, name, summary
         self.threshold = threshold  # มั่นใจต่ำกว่านี้ เว็บจะเตือนให้ตรวจด้วยตา
-        self.accuracy = accuracy
+        self.accuracy = accuracy  # สัดส่วนที่ตอบถูกในชุด test หรือ None ถ้ายังไม่ได้วัด
+        self.predict = None
         try:
             self.predict = load()
-            self.ready = True
-        except FileNotFoundError:
-            self.predict = None
-            self.ready = False
-            log.warning("ยังไม่มีไฟล์ของโมเดล %s", id)
+        except Exception as problem:
+            log.warning("โหลดโมเดล %s ไม่ได้: %s", id, problem)
+        self.ready = self.predict is not None
 
 
-def _waiting_for_file(name):
+def _loader(name):
     def load():
-        raise FileNotFoundError(MODELS_DIR / name)
+        from predict import Classifier
+
+        return Classifier(MODELS_DIR, name).predict_proba
     return load
 
 
 def load_models():
-    models = [
-        Model("vit", "ViT ขนาดเล็ก", "แบ่งรูปเป็นช่องเล็ก ๆ แล้วดูว่าแต่ละช่องสัมพันธ์กันอย่างไร",
-              _waiting_for_file("vit")),
-        Model("svm", "SVM + HOG", "สรุปทิศทางของเส้นในรูปเป็นตัวเลข แล้วหาเส้นแบ่งระหว่างประเภท",
-              _waiting_for_file("svm")),
-        Model("rf", "Random Forest + HOG", "ใช้ตัวเลขชุดเดียวกับ SVM แต่ให้ต้นไม้ตัดสินใจหลายต้นช่วยกันโหวต",
-              _waiting_for_file("rf")),
-    ]
-    return {m.id: m for m in models}
+    thresholds = json.loads(THRESHOLDS.read_text(encoding="utf-8"))
+    return {
+        name: Model(name, INFO["models"][name]["name"], summary, _loader(name),
+                    thresholds[name], INFO["models"][name]["test_accuracy"])
+        for name, summary in SUMMARIES.items()
+    }
