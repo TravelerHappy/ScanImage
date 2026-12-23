@@ -27,7 +27,7 @@ def main(data, models, results=None):
             "models": {m: {"name": NAMES[m], "file": FILES[m],
                            "test_accuracy": scores.get(m, {}).get("test", {}).get("accuracy"),
                            "unseen_layout_accuracy": scores.get(m, {}).get("test_unseen_layout", {}).get("accuracy"),
-                           "ms_per_image": scores.get(m, {}).get("test", {}).get("ms_per_image_median")} for m in MODELS},
+                           "ms_per_image": scores.get(m, {}).get("ms_per_image_median")} for m in MODELS},
             "scores_note": "วัดจากภาพสังเคราะห์เท่านั้น ยังไม่เคยวัดกับเอกสารจริง",
             "versions": {p: version(p) for p in ("numpy", "opencv-python-headless", "scikit-image", "scikit-learn", "onnxruntime", "joblib")}}
     (models / "models.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")

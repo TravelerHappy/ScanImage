@@ -10,9 +10,14 @@ import numpy as np
 SIZE = 512  # longest side of the final image
 
 
+def smooth(g, n, h, w, lo, hi):
+    """a soft random field: n control points per side, stretched to h x w"""
+    return cv2.resize(g.uniform(lo, hi, (n, n)).astype(np.float32), (w, h), interpolation=cv2.INTER_CUBIC)
+
+
 def background(g, h, w):
-    base = (g.integers(45, 220) + g.normal(0, 16, 3)).astype(np.float32)  # mostly muted, like real desks
-    kind = g.integers(0, 3)
+    base = (g.integers(15, 235) + g.normal(0, 16, 3)).astype(np.float32)
+    kind = g.integers(0, 6)
     if kind == 0:    # plain desk with a soft gradient
         ramp = np.linspace(-25, 25, w, dtype=np.float32)[None, :, None]
         img = np.broadcast_to(base + ramp, (h, w, 3)).copy()
@@ -21,33 +26,112 @@ def background(g, h, w):
         img = base + np.broadcast_to(streak[:, :, None], (h, w, 3)) + cv2.resize(g.normal(0, 9, (h // 4, 6)).astype(np.float32), (w, h))[..., None]
         if g.random() < .5:
             img = cv2.resize(cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE), (w, h))
-    else:            # cloth or stone blotches
+    elif kind == 2:  # cloth or stone blotches
         img = base + cv2.resize(g.normal(0, 18, (int(g.integers(5, 40)), int(g.integers(5, 40)))).astype(np.float32), (w, h), interpolation=cv2.INTER_CUBIC)[..., None]
+    elif kind == 3:  # woven mat or tiles: strong light/dark repeats
+        s, other = int(g.integers(20, 90)), base + g.choice([-1, 1]) * g.uniform(40, 170)
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        t = g.uniform(0, np.pi)
+        u, v = xx * np.cos(t) + yy * np.sin(t), -xx * np.sin(t) + yy * np.cos(t)
+        m = (np.sin(u * np.pi / s) * np.sin(v * np.pi / (s * g.uniform(.4, 1.5))) > g.uniform(-.3, .5)).astype(np.float32)
+        img = base + cv2.GaussianBlur(m, (0, 0), g.uniform(.8, 4))[..., None] * (other - base)
+    elif kind == 4:  # printed tablecloth or clutter: random coloured shapes
+        img = np.broadcast_to(base, (h, w, 3)).copy()
+        for _ in range(int(g.integers(3, 26))):
+            c = tuple(float(v) for v in base + g.normal(0, 60, 3))
+            p = (int(g.integers(0, w)), int(g.integers(0, h)))
+            if g.random() < .5:
+                cv2.ellipse(img, p, (int(g.integers(10, w // 3)), int(g.integers(8, h // 5))), float(g.integers(0, 180)), 0, 360, c, -1)
+            else:
+                cv2.line(img, p, (int(g.integers(0, w)), int(g.integers(0, h))), c, int(g.integers(3, 40)))
+        img = cv2.GaussianBlur(img, (0, 0), g.uniform(1, 9))
+    else:            # near-black surface or very soft, out-of-focus room
+        img = base * g.uniform(.1, .5) + smooth(g, int(g.integers(2, 6)), h, w, -20, 45)[..., None]
     return np.clip(img, 0, 255).astype(np.uint8)
 
 
+def crumple(g, doc):
+    """bend the sheet: curls, waves and folds, with matching shading. Returns the image and its outline mask."""
+    h, w = doc.shape[:2]
+    pad = int(.08 * w)
+    doc = cv2.copyMakeBorder(doc, pad, pad, pad, pad, cv2.BORDER_REPLICATE)
+    mask = np.zeros(doc.shape[:2], np.uint8)
+    mask[pad:-pad, pad:-pad] = 255
+    H, W = mask.shape
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    amp = g.uniform(.005, .035) * w
+    dx = amp * np.sin(yy / H * np.pi * g.uniform(.5, 3) + g.uniform(0, 6)) + smooth(g, 5, H, W, -amp / 2, amp / 2)
+    bow = g.uniform(-.045, .045) * w
+    dy = bow * ((xx / W - .5) ** 2 * 4) + smooth(g, 5, H, W, -amp / 2, amp / 2)
+    doc = cv2.remap(doc, xx + dx, yy + dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    mask = cv2.remap(mask, xx + dx, yy + dy, cv2.INTER_LINEAR)
+    light = 1 + smooth(g, int(g.integers(3, 9)), H, W, -.1, .06)
+    for _ in range(int(g.integers(0, 4))):  # fold lines
+        t, c = g.uniform(0, np.pi) if g.random() < .4 else np.pi / 2, g.uniform(.15, .85)
+        d = (xx - c * W) * np.cos(t) + (yy - c * H) * np.sin(t)
+        light += g.uniform(.04, .16) * np.sign(d) * np.exp(-np.abs(d) / (g.uniform(.01, .08) * W))
+    return np.clip(doc * light[..., None], 0, 255).astype(np.uint8), mask
+
+
+def redact(g, img):
+    """hide a few areas the way people hide private details; done to every type alike"""
+    h, w = img.shape[:2]
+    kind = g.integers(0, 3)
+    for _ in range(int(g.integers(1, 9))):
+        bw, bh = int(w * g.uniform(.1, .5)), int(h * g.uniform(.02, .1))
+        x, y = int(g.integers(0, w - bw)), int(g.integers(0, h - bh))
+        r, s = img[y:y + bh, x:x + bw], max(4, int(w * g.uniform(.02, .06)))
+        if kind == 0:
+            small = cv2.resize(r, (max(1, bw // s), max(1, bh // s)), interpolation=cv2.INTER_AREA)
+            img[y:y + bh, x:x + bw] = cv2.resize(small, (bw, bh), interpolation=cv2.INTER_NEAREST)
+        elif kind == 1:
+            img[y:y + bh, x:x + bw] = cv2.GaussianBlur(r, (0, 0), s / 2)
+        else:
+            r[:] = g.choice([0, 30, 255]) if g.random() < .7 else r.reshape(-1, 3).mean(0)
+    return img
+
+
 def photo(g, doc):
-    aspect = g.choice([3 / 4, 1, 4 / 3, 9 / 16])
+    if max(doc.shape[:2]) > 1400:
+        k = 1400 / max(doc.shape[:2])
+        doc = cv2.resize(doc, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    if g.random() < .3:  # faded print
+        doc = (255 - (255 - doc.astype(np.float32)) * g.uniform(.45, .9)).astype(np.uint8)
+    if g.random() < .65:
+        doc, mask0 = crumple(g, doc)
+    else:
+        mask0 = np.full(doc.shape[:2], 255, np.uint8)
+    aspect = g.choice([3 / 4, 3 / 4, 2 / 3, 1, 4 / 3, 9 / 16])
     H, W = (1000, int(1000 * aspect)) if aspect <= 1 else (int(1000 / aspect), 1000)
     canvas = background(g, H, W)
     h, w = doc.shape[:2]
-    s = min(W / w, H / h) * g.uniform(.72, 1.0)
+    fit = min(W / w, H / h)
+    # from a small sheet on a table to a close-up that runs out of the frame
+    s = fit * (g.uniform(.55, 1.0) if g.random() < .65 else g.uniform(1.0, 1.35))
     cw, ch = w * s / 2, h * s / 2
-    a = np.deg2rad(g.normal(0, 6))
+    a = np.deg2rad(g.normal(0, 7))
     pts = np.array([[-cw, -ch], [cw, -ch], [cw, ch], [-cw, ch]])
-    pts += g.uniform(-.05, .05, (4, 2)) * [2 * cw, 2 * ch]  # uneven corners give perspective
-    pts = pts @ np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]]) + [W / 2 + g.uniform(-.04, .04) * W, H / 2 + g.uniform(-.04, .04) * H]
+    pts += g.uniform(-.06, .06, (4, 2)) * [2 * cw, 2 * ch]  # uneven corners give perspective
+    pts = pts @ np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]]) + [W / 2 + g.uniform(-.08, .08) * W, H / 2 + g.uniform(-.08, .08) * H]
     M = cv2.getPerspectiveTransform(np.float32([[0, 0], [w, 0], [w, h], [0, h]]), np.float32(pts))
     warped = cv2.warpPerspective(doc, M, (W, H), flags=cv2.INTER_AREA)
-    mask = cv2.warpPerspective(np.full((h, w), 255, np.uint8), M, (W, H))
+    mask = cv2.warpPerspective(mask0, M, (W, H))
     off = int(g.integers(3, 14))
     shadow = cv2.GaussianBlur(np.roll(mask, (off, off), (0, 1)), (0, 0), 8).astype(np.float32)[..., None] / 255
     canvas = (canvas * (1 - .45 * shadow)).astype(np.uint8)
     m = mask[..., None].astype(np.float32) / 255
-    img = (warped * m + canvas * (1 - m))
-    # uneven light and a slight colour cast
-    light = cv2.resize(g.uniform(.68, 1.12, (3, 3)).astype(np.float32), (W, H), interpolation=cv2.INTER_CUBIC)
-    img = img * light[..., None] * g.uniform(.94, 1.05, 3)
+    img = (warped * m + canvas * (1 - m)).astype(np.float32)
+    if g.random() < .15:  # fingertips at the edge
+        for _ in range(int(g.integers(1, 4))):
+            side = g.integers(0, 3)
+            p = (int([0, W, g.integers(0, W)][side]), int(H if side == 2 else g.integers(H // 3, H)))
+            lay = np.zeros((H, W), np.uint8)
+            cv2.ellipse(lay, p, (int(W * g.uniform(.04, .1)), int(W * g.uniform(.1, .2))), float([90, 90, 0][side] + g.normal(0, 25)), 0, 360, 255, -1)
+            lay = cv2.GaussianBlur(lay, (0, 0), 3).astype(np.float32)[..., None] / 255
+            img = img * (1 - lay) + np.float32([110, 145, 195]) * g.uniform(.45, 1.15) * lay
+    # uneven light, dim rooms and a colour cast
+    light = smooth(g, 3, H, W, .62, 1.12) * (g.uniform(.45, .8) if g.random() < .2 else 1)
+    img = img * light[..., None] * g.uniform(.88, 1.06, 3)
     return np.clip(img, 0, 255).astype(np.uint8)
 
 
@@ -62,18 +146,32 @@ def scan(g, doc):
     return np.clip((img.astype(np.float32) - 128) * g.uniform(.85, 1.3) + 128 + g.uniform(-12, 12), 0, 255).astype(np.uint8)
 
 
+def screen(g, doc):
+    """a saved image or screenshot: sometimes cropped, sometimes with bars around it"""
+    h, w = doc.shape[:2]
+    if g.random() < .35:
+        t, b = int(h * g.uniform(0, .12)), int(h * g.uniform(0, .15))
+        doc = doc[t:h - b]
+    if g.random() < .25:
+        t, b, s = (int(max(h, w) * g.uniform(0, m)) for m in (.12, .12, .06))
+        doc = cv2.copyMakeBorder(doc, t, b, s, s, cv2.BORDER_CONSTANT, value=[int(g.choice([0, 20, 245, 255]))] * 3)
+    return doc.copy()
+
+
 def one(job):
     src, dst = job
     g = np.random.default_rng(zlib.crc32("/".join(Path(src).parts[-3:]).encode()))
     doc = cv2.imread(src)
-    kind = str(g.choice(["screen", "scan", "photo"], p=[.15, .25, .6]))
-    img = {"screen": lambda: doc, "scan": lambda: scan(g, doc), "photo": lambda: photo(g, doc)}[kind]()
+    kind = str(g.choice(["screen", "scan", "photo"], p=[.3, .15, .55]))
+    img = {"screen": lambda: screen(g, doc), "scan": lambda: scan(g, doc), "photo": lambda: photo(g, doc)}[kind]()
     k = SIZE / max(img.shape[:2])
     img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    if g.random() < .35:
+        img = redact(g, img)
     if kind != "screen":
         if g.random() < .4:
-            img = cv2.GaussianBlur(img, (0, 0), g.uniform(.3, 1.1))
-        img = np.clip(img + g.normal(0, g.uniform(1, 7), img.shape), 0, 255).astype(np.uint8)
+            img = cv2.GaussianBlur(img, (0, 0), g.uniform(.3, 1.6))
+        img = np.clip(img + g.normal(0, g.uniform(1, 9), img.shape), 0, 255).astype(np.uint8)
     cv2.imwrite(dst, img, [cv2.IMWRITE_JPEG_QUALITY, int(g.integers(60, 93))])
     return kind
 

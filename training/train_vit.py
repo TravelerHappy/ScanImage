@@ -8,31 +8,16 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import cv2
 import numpy as np
 import torch
 from torch.nn import functional as F
 
+from augment import augment
 from common import CLASSES, load_split
 from vit import ViT
 
 SIZE = 224
-
-
-def augment(img, seed):
-    """สุ่มหมุน ย่อขยาย เลื่อน บิดมุม และเปลี่ยนแสงสี เพื่อให้โมเดลไม่ท่องจำภาพเดิม (ไม่กลับซ้ายขวา เพราะตัวหนังสือจะผิด)"""
-    g = np.random.default_rng(seed)
-    n = img.shape[0]
-    a, s = np.deg2rad(g.normal(0, 5)), g.uniform(.8, 1.2)
-    corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * n / 2
-    moved = (corners + g.uniform(-.05, .05, (4, 2)) * n) * s
-    moved = moved @ np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]]) + n / 2 + g.uniform(-.06, .06, 2) * n
-    m = cv2.getPerspectiveTransform(np.float32(corners + n / 2), np.float32(moved))
-    out = cv2.warpPerspective(img, m, (n, n), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
-    if g.random() < .3:
-        out[:] = out.mean(2, keepdims=True)
-    out = (out - 128) * g.uniform(.7, 1.3) + 128 + g.uniform(-25, 25) + g.uniform(-12, 12, 3)
-    return np.clip(out, 0, 255).astype(np.uint8)
+PAPER_SHARE = .65  # สัดส่วนภาพที่ใช้แบบหากระดาษแล้ว
 
 
 def to_tensor(images):
@@ -57,8 +42,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     torch.manual_seed(0)
+    # แต่ละภาพมี 2 แบบ: ภาพเต็มที่ติดพื้นหลัง กับภาพที่หากระดาษแล้วดัดให้ตรง โมเดลได้เรียนทั้งสองแบบ
     x, y, _ = load_split(args.data, "train", SIZE)
+    sx, _, _ = load_split(args.data, "train", SIZE, paper=True)
     vx, vy, _ = load_split(args.data, "val", SIZE)
+    vsx, _, _ = load_split(args.data, "val", SIZE, paper=True)
     y, vy = torch.from_numpy(y), torch.from_numpy(vy)
     model = ViT(size=SIZE, classes=len(CLASSES)).to(device)
     print(f"parameters {sum(p.numel() for p in model.parameters()):,}  device {device}", flush=True)
@@ -79,7 +67,8 @@ def main():
         order = np.random.default_rng(epoch).permutation(len(x))
         for i in range(steps):
             idx = order[i * args.batch:(i + 1) * args.batch]
-            xb = np.stack(list(pool.map(lambda j: augment(x[j], (epoch, int(j))), idx)))
+            pick = np.random.default_rng((epoch, i)).random(len(idx)) < PAPER_SHARE
+            xb = np.stack(list(pool.map(lambda j, p: augment((sx if p else x)[j], (epoch, int(j))), idx, pick)))
             with torch.autocast(device, torch.bfloat16):
                 logits = model(to_tensor(xb).to(device))
             loss = F.cross_entropy(logits.float(), y[idx].to(device), label_smoothing=.1)
@@ -87,7 +76,8 @@ def main():
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.)
             opt.step(); sched.step()
             losses.append(loss.item())
-        acc = (predict(model, vx, device).argmax(1) == vy).float().mean().item()
+        p = predict(model, vx, device).softmax(1) + predict(model, vsx, device).softmax(1)  # เฉลี่ยคำตอบจากทั้งสองแบบ
+        acc = (p.argmax(1) == vy).float().mean().item()
         log.append([epoch + 1, round(float(np.mean(losses)), 4), round(acc, 4), round(time.time() - t, 1)])
         print("epoch {} loss {} val {} time {}s".format(*log[-1]), flush=True)
         if acc >= best:  # เก็บรอบที่ได้คะแนน val ดีที่สุด
