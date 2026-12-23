@@ -115,10 +115,11 @@ async function loadModels() {
     input.value = model.id;
     input.disabled = !model.ready;
     input.addEventListener("change", updateButton);
-    let note = model.summary;
-    if (!model.ready) note = "ยังไม่พร้อมใช้ เพราะโหลดไฟล์โมเดลไม่ได้";
-    else if (model.accuracy !== null) note += ` (ถูก ${Math.round(model.accuracy * 100)}% กับภาพจำลองชุดทดสอบ)`;
-    label.append(input, el("strong", model.name), el("small", note));
+    const notes = [model.ready ? model.summary : "ยังไม่พร้อมใช้ เพราะโหลดไฟล์โมเดลไม่ได้"];
+    if (model.ready && model.accuracy !== null) {
+      notes.push(`ภาพจำลองแบบที่เคยเรียน ถูก ${Math.round(model.accuracy * 100)}% แบบที่ไม่เคยเห็น ถูก ${Math.round(model.unseen_accuracy * 100)}%`);
+    }
+    label.append(input, el("strong", model.name), ...notes.map((note) => el("small", note)));
     return label;
   }));
   const first = document.querySelector('input[name="model"]:enabled');

@@ -27,10 +27,11 @@ log = logging.getLogger("scanimage")
 
 
 class Model:
-    def __init__(self, id, name, summary, load, threshold=0.0, accuracy=None):
+    def __init__(self, id, name, summary, load, threshold=0.0, accuracy=None, unseen_accuracy=None):
         self.id, self.name, self.summary = id, name, summary
         self.threshold = threshold  # มั่นใจต่ำกว่านี้ เว็บจะเตือนให้ตรวจด้วยตา
         self.accuracy = accuracy  # สัดส่วนที่ตอบถูกในชุด test หรือ None ถ้ายังไม่ได้วัด
+        self.unseen_accuracy = unseen_accuracy  # เหมือนกัน แต่วัดกับหน้าตาเอกสารที่ไม่เคยเรียน
         self.predict = None
         try:
             self.predict = load()
@@ -51,6 +52,7 @@ def load_models():
     thresholds = json.loads(THRESHOLDS.read_text(encoding="utf-8"))
     return {
         name: Model(name, INFO["models"][name]["name"], summary, _loader(name),
-                    thresholds[name], INFO["models"][name]["test_accuracy"])
+                    thresholds[name], INFO["models"][name]["test_accuracy"],
+                    INFO["models"][name]["unseen_layout_accuracy"])
         for name, summary in SUMMARIES.items()
     }

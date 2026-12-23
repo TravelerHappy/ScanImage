@@ -94,7 +94,8 @@ def list_models():
         "max_bytes": MAX_BYTES,
         "classes": CLASSES,
         "models": [
-            {"id": m.id, "name": m.name, "summary": m.summary, "ready": m.ready, "accuracy": m.accuracy}
+            {"id": m.id, "name": m.name, "summary": m.summary, "ready": m.ready,
+             "accuracy": m.accuracy, "unseen_accuracy": m.unseen_accuracy}
             for m in models.values()
         ],
     }
