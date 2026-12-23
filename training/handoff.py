@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image
 
 from common import CLASSES, read_rows
-from predict import MODELS, STORED_SIZE, VIT_SIZE, Classifier
+from predict import MODELS, PAGE_SIZE, STORED_SIZE, Classifier
 
 THAI = ["สลิปโอนเงิน", "ใบเสร็จรับเงิน", "ใบแจ้งหนี้", "ใบกำกับภาษี", "หน้าสมุดบัญชีธนาคาร", "เช็ค",
         "รายการเดินบัญชี", "ใบแจ้งยอดบัตรเครดิต", "สลิปเงินเดือน", "หนังสือรับรองหักภาษี ณ ที่จ่าย (50 ทวิ)"]
@@ -23,7 +23,8 @@ def main(data, models, results=None):
     models = Path(models)
     scores = json.loads(Path(results).read_text())["models"] if results else {}
     info = {"classes": [{"id": c, "th": t, "en": e} for c, t, e in zip(CLASSES, THAI, ENGLISH)],
-            "stored_size": STORED_SIZE, "vit_input_size": VIT_SIZE,
+            "orientation_file": "orient.onnx",
+            "stored_size": STORED_SIZE, "vit_input_size": PAGE_SIZE,
             "models": {m: {"name": NAMES[m], "file": FILES[m],
                            "test_accuracy": scores.get(m, {}).get("test", {}).get("accuracy"),
                            "unseen_layout_accuracy": scores.get(m, {}).get("test_unseen_layout", {}).get("accuracy"),

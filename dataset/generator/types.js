@@ -53,13 +53,13 @@ function sales(tax, only) {
     const s = sale(x), no = (tax ? x.r.pick(['TX', 'TAX', 'IV']) : x.r.pick(['INV', 'IV', 'BL'])) + '-' + x.r.digits(5);
     const blank = Array(x.r.int(0, 6)).fill(['', '', '', '', '']);
     return {
-      head: () => header(x, x.co, tax ? x.r.pick(['ใบกำกับภาษี', 'ใบกำกับภาษีเต็มรูป']) : x.r.pick(['ใบแจ้งหนี้', 'ใบแจ้งหนี้ / ใบวางบิล']), tax ? 'TAX INVOICE' : 'INVOICE', `${x.addr()}<br>${tax || x.r.chance(0.5) ? 'เลขประจำตัวผู้เสียภาษี ' + x.tax() : 'โทร ' + x.phone()}`),
-      cust: `<b>${x.r.pick(['ลูกค้า', 'ชื่อลูกค้า', 'Customer'])}</b><br>${x.co2}<br>${x.addr()}${tax || x.r.chance(0.5) ? '<br>เลขประจำตัวผู้เสียภาษี ' + x.tax() : ''}`,
-      meta: [['เลขที่', no], ['วันที่', x.date()], ...(tax ? (x.r.chance(0.5) ? [['อ้างอิง', 'PO-' + x.r.digits(4)]] : []) : [['<b>ครบกำหนด</b>', `<b>${x.date(x.d, x.mo + 1)}</b>`]])],
+      head: () => header(x, x.co, tax ? x.r.pick(['ใบกำกับภาษี', 'ใบกำกับภาษี', 'ใบกำกับภาษีเต็มรูป', 'ใบกำกับภาษี / ใบส่งของ']) : x.r.pick(['ใบแจ้งหนี้', 'ใบแจ้งหนี้', 'ใบแจ้งหนี้ / ใบวางบิล', 'ใบแจ้งหนี้ / ใบส่งของ']), tax ? 'TAX INVOICE' : 'INVOICE', `${x.addr()}<br>${x.r.chance(0.8) ? 'เลขประจำตัวผู้เสียภาษี ' + x.tax() : 'โทร ' + x.phone()}`),
+      cust: `<b>${x.r.pick(['ลูกค้า', 'ชื่อลูกค้า', 'Customer'])}</b><br>${x.co2}<br>${x.addr()}${x.r.chance(0.7) ? '<br>เลขประจำตัวผู้เสียภาษี ' + x.tax() : ''}`,
+      meta: [['เลขที่', no], ['วันที่', x.date()], ...(x.r.chance(0.4) ? [['อ้างอิง', 'PO-' + x.r.digits(4)]] : []), ...(x.r.chance(tax ? 0.5 : 0.7) ? [['<b>ครบกำหนด</b>', `<b>${x.date(x.d, x.mo + 1)}</b>`]] : [])],
       items: () => table(x, [['ลำดับ'], ['รายการ'], ['จำนวน', 1], ['ราคาต่อหน่วย', 1], ['จำนวนเงิน', 1]], [...s.items.map((i, k) => [String(k + 1), i.n, String(i.q), i.p, i.t]), ...blank]),
-      sum: kv([['มูลค่าก่อนภาษี', money(s.sub)], ['ภาษีมูลค่าเพิ่ม 7%', money(s.vat)], [`<b style="font-size:19px">${tax ? 'รวมทั้งสิ้น' : 'ยอดที่ต้องชำระ'}</b>`, `<b style="font-size:19px">${money(s.total)}</b>`]], `width:360px;margin:16px 0 0 auto;padding:10px;background:${x.r.pick(['none', x.light])}`),
-      foot: tax ? (x.r.chance(0.4) ? '<p class="g">ได้รับสินค้าตามรายการข้างต้นไว้ถูกต้องแล้ว</p>' : '') : `<p style="padding:12px;border:1px solid ${x.mid}"><b>วิธีชำระเงิน</b><br>โอนเข้าบัญชี ${x.bank} เลขที่ ${x.acct()}</p>`,
-      sign: () => signRow(x, tax ? ['ผู้รับสินค้า', 'ผู้มีอำนาจลงนาม'] : ['ผู้รับวางบิล', 'ผู้วางบิล']),
+      sum: kv([['มูลค่าก่อนภาษี', money(s.sub)], ['ภาษีมูลค่าเพิ่ม 7%', money(s.vat)], [`<b style="font-size:19px">${x.r.pick(['รวมทั้งสิ้น', 'ยอดที่ต้องชำระ', 'จำนวนเงินรวม'])}</b>`, `<b style="font-size:19px">${money(s.total)}</b>`]], `width:360px;margin:16px 0 0 auto;padding:10px;background:${x.r.pick(['none', x.light])}`),
+      foot: !x.r.chance(tax ? 0.5 : 0.7) ? (x.r.chance(0.5) ? '<p class="g">ได้รับสินค้าตามรายการข้างต้นไว้ถูกต้องแล้ว</p>' : '') : `<p style="padding:12px;border:1px solid ${x.mid}"><b>วิธีชำระเงิน</b><br>โอนเข้าบัญชี ${x.bank} เลขที่ ${x.acct()}</p>`,
+      sign: () => signRow(x, x.r.pick([['ผู้รับสินค้า', 'ผู้มีอำนาจลงนาม'], ['ผู้รับสินค้า', 'ผู้ส่งสินค้า'], ['ผู้รับเอกสาร', 'ผู้มีอำนาจลงนาม'], ['ลงชื่อ', 'ลงชื่อ']])),
     };
   };
   if (only) return parts;

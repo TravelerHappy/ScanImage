@@ -136,8 +136,11 @@ function receipt(x) {
 }
 
 // ---------- the A4 types: same parts, random order, spacing and page shape ----------
-const pageOf = (x, body, land) => { const w = land ? x.r.int(1050, 1300) : x.r.int(800, 1050); return `<div class="doc" style="width:${w}px;min-height:${Math.round(w * (land ? x.r.pick([0.55, 0.7]) : x.r.pick([1.2, 1.414, 1.414])))}px;padding:${x.r.int(26, 70)}px ${x.padX}px;font-size:${x.r.int(13, 19)}px;line-height:${x.r.pick([1.3, 1.5, 1.7])};background:${x.r.chance(0.12) ? pattern(x, '#eef0f3') + ',' : ''}${x.paper}">${maybeEnglish(x, body)}</div>`; };
-const box = (x, h) => x.r.pick([h, `<div class="box">${h}</div>`, `<div style="background:${x.light};padding:12px 16px">${h}</div>`, `<div style="border:1px solid ${x.c};border-radius:12px;padding:12px 16px">${h}</div>`]);
+const THAI_DIGITS = '๐๑๒๓๔๕๖๗๘๙';
+const thaiDigits = (html) => html.replace(/>([^<]*)/g, (m) => m.replace(/&[a-z]+;|\d/g, (d) => (d.length > 1 ? d : THAI_DIGITS[+d])));
+const notes = (x, w) => (x.r.chance(0.06) ? Array.from({ length: x.r.int(3, 9) }, (_, i) => `<div style="position:absolute;left:${x.r.int(20, w - 60)}px;top:${x.r.int(20, 900)}px;width:40px;height:40px;border-radius:50%;background:${x.r.pick(['#e11', '#e11', x.c2])};color:#fff;text-align:center;line-height:40px">${i + 1}</div>`).join('') : ''); // numbered dots, as in how-to guides
+const pageOf = (x, body, land) => { if (x.r.chance(0.1)) body = thaiDigits(body); const frame = x.r.chance(0.12) ? `outline:${x.r.int(1, 4)}px solid ${x.r.pick(['#333', x.c])};outline-offset:-${x.r.int(8, 22)}px;` : ''; const w = land ? x.r.int(1050, 1300) : x.r.int(800, 1050); return `<div class="doc" style="${frame}position:relative;width:${w}px;min-height:${Math.round(w * (land ? x.r.pick([0.55, 0.7]) : x.r.pick([1.2, 1.414, 1.414])))}px;padding:${x.r.int(26, 70)}px ${x.padX}px;font-size:${x.r.int(13, 19)}px;line-height:${x.r.pick([1.3, 1.5, 1.7])};background:${x.r.chance(0.12) ? pattern(x, '#eef0f3') + ',' : ''}${x.paper}">${maybeEnglish(x, body)}${notes(x, w)}</div>`; };
+const box = (x, h) => x.r.pick([h, `<div style="background:${x.r.pick([x.mid, `hsl(${x.r.int(0, 359)},60%,82%)`])};border-radius:${x.r.int(0, 22)}px;padding:14px 18px">${h}</div>`, `<div class="box">${h}</div>`, `<div style="background:${x.light};padding:12px 16px">${h}</div>`, `<div style="border:1px solid ${x.c};border-radius:12px;padding:12px 16px">${h}</div>`]);
 const pairs = (x, rows) => x.r.pick([
   () => kv(rows), () => kv(rows, `width:${x.r.int(300, 460)}px;margin-left:${x.r.pick(['0', 'auto'])}`),
   () => rows.map(([k, v]) => `<div><span class="g">${k}</span>&nbsp;&nbsp;${v}</div>`).join(''),
@@ -151,15 +154,22 @@ const statement = (stmt) => (x) => { const s = stmt(x); return pageOf(x, stack(x
 const credit = (card) => (x) => { const c = card(x); const sum = x.r.pick([c.grid, box(x, pairs(x, c.boxes))]); return pageOf(x, stack(x, [c.head(), ...x.r.pick([[beside(x, c.who, x.r.chance(0.4) ? c.art : ''), sum], [sum, c.who], [beside(x, c.who, sum)]]), c.rows(), x.r.chance(0.6) ? c.stub : ''])); };
 const payslip = (pay, signs) => (x) => {
   const p = pay(x), t = (h, rows, s) => table(x, [[h], ['บาท', 1]], [...rows, ['<b>รวม</b>', s]]);
-  const body = x.r.pick([() => p.two(), () => `${t('รายได้', p.inc, p.si)}${gap(x)}${t('รายการหัก', p.ded, p.sd)}`, () => `<div class="row" style="align-items:flex-start"><div style="flex:1">${t('รายได้', p.inc, p.si)}</div><div style="flex:1">${t('รายการหัก', p.ded, p.sd)}</div></div>`])();
-  return pageOf(x, stack(x, [p.head(), box(x, pairs(x, p.who)), body, p.bar, x.r.chance(0.4) ? signs(x) : '']), x.r.chance(0.6));
+  const body = x.r.pick([() => p.two(), () => `${t('รายได้', p.inc, p.si)}${gap(x)}${t('รายการหัก', p.ded, p.sd)}`, () => `<div class="row" style="align-items:flex-start;gap:${x.r.int(0, 40)}px"><div style="flex:1">${t('รายได้', p.inc, p.si)}</div><div style="flex:1">${t('รายการหัก', p.ded, p.sd)}</div></div>`,
+    () => `<div class="row" style="align-items:flex-start"><div style="flex:1">${kv([['<b>รายได้</b>', ''], ...p.inc.map(([a, b]) => [a, money(b)]), ['<b>รวมรายได้</b>', `<b>${money(p.si)}</b>`]])}</div><div style="flex:1">${kv([['<b>รายการหัก</b>', ''], ...p.ded.map(([a, b]) => [a, money(b)]), ['<b>รวมรายการหัก</b>', `<b>${money(p.sd)}</b>`]])}</div></div>`])();
+  const ytd = x.r.chance(0.3) ? table(x, [['รายได้สะสม', 1], ['ภาษีสะสม', 1], ['ประกันสังคมสะสม', 1]], [[p.si * x.mo, x.r.int(100, 4000) * x.mo, 875 * x.mo]]) : '';
+  const bank = x.r.chance(0.4) ? `<p class="g">โอนเข้าบัญชี ${x.bank} ${x.acct()}</p>` : '';
+  return pageOf(x, stack(x, [p.head(), box(x, pairs(x, p.who)), body, ...(x.r.chance(0.5) ? [ytd, p.bar] : [p.bar, ytd]), bank, x.r.chance(0.5) ? signs(x) : '']), x.r.chance(0.6));
 };
 const passbook = (pb) => (x) => {
   const n = x.r.int(3, 22), w = x.r.int(700, 1000), look = x.r.int(0, 4), print = x.r.chance(0.5) ? `font-family:${x.r.pick(MONO)},Sarabun` : '';
   const art = x.r.chance(0.5) ? pattern(x, x.line) + ',' : '';
-  const rows = table(x, x.r.chance(0.5) ? pb.cols : pb.cols.slice(0, 5), pb.rows(x, L.ledger(x, n)), look);
+  const heads = x.r.pick([['วันที่', 'รายการ', 'ถอน', 'ฝาก', 'คงเหลือ'], ['วันที่', 'รหัส', 'ถอนเงิน', 'ฝากเงิน', 'ยอดคงเหลือ'], ['DATE', 'CODE', 'WITHDRAWAL', 'DEPOSIT', 'BALANCE'], ['วัน เดือน ปี', 'รายการ', 'จำนวนเงินถอน', 'จำนวนเงินฝาก', 'คงเหลือ']]), codes = x.r.chance(0.5);
+  let data = pb.rows(x, L.ledger(x, n)).map((r) => [r[0], codes && r[0] ? x.r.pick(['CSH', 'TRF', 'ATM', 'INT', 'NBK', 'SDW']) : r[1], ...r.slice(2)]), cols = heads.map((h, i) => [h, i > 1 ? 1 : 0]);
+  if (x.r.chance(0.35)) { cols = [['#'], ...cols]; data = data.map((r, i) => [String(i + 1), ...r]); }
+  if (x.r.chance(0.35)) { cols = [...cols, [x.r.pick(['พนักงาน', 'TELLER', 'สาขา'])]]; data = data.map((r) => [...r, x.r.digits(4)]); }
+  const rows = table(x, cols, data, look);
   const sheet = `<div style="padding:${x.r.int(20, 50)}px;${print}">${rows}</div>`, blank = `<div style="height:${x.r.int(80, 420)}px;border-bottom:2px solid ${x.mid};box-shadow:inset 0 -26px 30px -26px #0004;padding:30px">${x.r.chance(0.5) ? pb.head(x) : ''}${x.r.chance(0.5) ? pb.info(x) : ''}</div>`;
-  return `<div class="doc" style="width:${w}px;min-height:${x.r.int(450, 1100)}px;background:${art}${x.r.pick([x.light, x.light, '#fff', '#fbf7ea'])};font-size:${x.r.int(14, 19)}px">${x.r.pick([blank + sheet, sheet, sheet + blank, `<div style="padding:16px 40px 0" class="row g"><span>${x.bank}</span><span>${x.acct()}</span></div>` + sheet])}</div>`;
+  return `<div class="doc" style="width:${w}px;min-height:${x.r.int(450, 1100)}px;background:${art}${x.r.pick([x.light, x.light, '#fff', '#fbf7ea'])};font-size:${x.r.int(14, 19)}px">${x.r.pick([blank + sheet, sheet, sheet + blank, `<div style="padding:16px 40px 0" class="row g"><span>${x.bank}</span><span>${x.acct()}</span></div>` + sheet, `<div style="padding:${x.r.int(10, 60)}px 40px 0">${pb.head(x)}</div>` + sheet, sheet + `<div style="text-align:center" class="g">${x.r.int(1, 24)}</div>`])}</div>`;
 };
 const cheque = (c) => (x) => {
   const d = c.data(x), w = x.r.int(1050, 1250), h = x.r.int(470, 580);
@@ -175,4 +185,4 @@ const withholding = (wht) => (x) => {
   return pageOf(x, body);
 };
 
-module.exports = { MONO, slip, receipt, invoice, statement, credit, payslip, passbook, cheque, withholding };
+module.exports = { MONO, headBox: box, slip, receipt, invoice, statement, credit, payslip, passbook, cheque, withholding };

@@ -7,28 +7,24 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from common import CLASSES, letterbox
-from hog_features import hog_one
-from paper import straighten
+from common import CLASSES
+from hog_features import features, join, line_hog, title_scores
+from lines import text_lines
+from orient import Upright
+from pipeline import PAGE_SIZE, STORED_SIZE, clean, page  # noqa: F401
 
 MODELS = ("vit", "svm_hog", "rf_hog")
-VIT_SIZE = 224
-STORED_SIZE = 512  # ภาพในชุดเทรนถูกย่อด้านยาวเหลือ 512 พิกเซลก่อนเสมอ
 
 
-def prepare(pil_image):
-    """รับภาพ PIL (หมุนตาม EXIF มาแล้ว) คืนภาพ BGR ที่ย่อแบบเดียวกับชุดเทรน"""
-    img = cv2.cvtColor(np.asarray(pil_image.convert("RGB")), cv2.COLOR_RGB2BGR)
-    k = STORED_SIZE / max(img.shape[:2])
-    if k < 1:
-        h, w = img.shape[:2]
-        img = cv2.resize(img, (max(1, round(w * k)), max(1, round(h * k))), interpolation=cv2.INTER_AREA)
-    return img
+def to_bgr(pil_image):
+    """รับภาพ PIL (หมุนตาม EXIF มาแล้ว)"""
+    return cv2.cvtColor(np.asarray(pil_image.convert("RGB")), cv2.COLOR_RGB2BGR)
 
 
 class Classifier:
     def __init__(self, folder, name):
         self.name = name
+        self.upright = Upright(folder)
         if name == "vit":
             import onnxruntime
             opts = onnxruntime.SessionOptions()
@@ -37,24 +33,33 @@ class Classifier:
         elif name in MODELS:
             import joblib
             c = joblib.load(Path(folder) / f"{name}.joblib")
-            self.model, self.hog = c["model"], c["hog"]
+            self.model, self.reader, self.hog, self.scale = c["model"], c["reader"], c["hog"], c["title_scale"]
         else:
             raise ValueError(f"ไม่รู้จักโมเดล {name}")
 
-    def vit(self, img):
-        x = letterbox(img, VIT_SIZE).transpose(2, 0, 1)[None].astype(np.float32) / 127.5 - 1
-        z = self.model.run(None, {"image": x})[0][0]
+    def vit(self, img, lines):
+        x = page(img).transpose(2, 0, 1)[None].astype(np.float32) / 127.5 - 1
+        z = self.model.run(None, {"page": x, "lines": lines})[0][0]
         e = np.exp(z - z.max())
         return e / e.sum()
 
+    def prepare(self, pil_image):
+        """หากระดาษ หมุนให้ตั้งตรง และตัดบรรทัดตัวหนังสือ ใช้เหมือนกันทั้ง 3 โมเดล"""
+        full, paper = clean(to_bgr(pil_image), self.upright)
+        return full, paper, text_lines(paper)
+
+    def answer(self, full, paper, lines):
+        views = [paper] if paper is full else [full, paper]  # เฉลี่ยคำตอบจากภาพเต็มกับภาพเฉพาะกระดาษ
+        if self.name == "vit":
+            x = lines[None].astype(np.float32) / 255
+            return np.mean([self.vit(v, x) for v in views], axis=0)
+        titles = title_scores(self.reader, np.stack([line_hog(v) for v in lines])[None], lines.max((1, 2))[None] == 0)
+        hogs = np.stack([features(v, **self.hog) for v in views])
+        return self.model.predict_proba(join(hogs, np.repeat(titles, len(views), 0), self.scale)).mean(0)
+
     def predict_proba(self, pil_image):
         """คืนค่าความน่าจะเป็น 10 ตัว เรียงตาม CLASSES"""
-        img = prepare(pil_image)
-        paper = straighten(img)  # ตัดพื้นหลังออกถ้าหากระดาษเจอ
-        if self.name == "vit":
-            views = [paper] if paper is img else [img, paper]
-            return np.mean([self.vit(v) for v in views], axis=0)
-        return self.model.predict_proba(hog_one(paper, **self.hog)[None])[0]
+        return self.answer(*self.prepare(pil_image))
 
     def predict(self, pil_image):
         return CLASSES[int(np.argmax(self.predict_proba(pil_image)))]

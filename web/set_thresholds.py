@@ -1,7 +1,7 @@
 """หาเกณฑ์เตือน "ไม่มั่นใจ" ของแต่ละโมเดล จากชุด val เท่านั้น แล้วบันทึกลง thresholds.json
 
-เกณฑ์คือค่าที่ทำให้เว็บเตือน 20% ของภาพที่โมเดลมั่นใจน้อยที่สุด
-ต้องหาแยกทีละโมเดล เพราะแต่ละตัวให้เปอร์เซ็นต์สูงต่ำไม่เหมือนกัน
+เกณฑ์คือค่าต่ำสุดที่ทำให้ภาพซึ่งเว็บ "ไม่เตือน" ตอบถูกอย่างน้อย 97%
+โมเดลที่แม่นน้อยกว่าจึงเตือนบ่อยกว่า แต่เตือนไม่เกิน 40% ของภาพ ไม่อย่างนั้นคำเตือนจะไม่มีความหมาย
 ใช้: python web/set_thresholds.py dataset/financial-documents
 """
 import json
@@ -16,7 +16,18 @@ from predictor import MODELS_DIR, SUMMARIES, THRESHOLDS  # noqa: F401  เพิ
 from common import CLASSES, read_rows
 from predict import Classifier
 
-WARN_SHARE = 0.20
+RIGHT_WITHOUT_WARNING = 0.97
+MOST_WARNED = 0.40
+
+
+def choose(sure, right):
+    for threshold in np.arange(0.10, 1.0, 0.01):
+        kept = sure >= threshold
+        if (~kept).mean() > MOST_WARNED:
+            return round(float(threshold) - 0.01, 2)
+        if right[kept].mean() >= RIGHT_WITHOUT_WARNING:
+            return round(float(threshold), 2)
+    return 0.99
 
 
 def measure(name, data):
@@ -25,7 +36,7 @@ def measure(name, data):
     classifier = Classifier(MODELS_DIR, name)
     p = np.array([classifier.predict_proba(Image.open(data / r["file"])) for r in rows])
     sure, right = p.max(1), p.argmax(1) == answers
-    threshold = round(float(np.quantile(sure, WARN_SHARE)), 2)
+    threshold = choose(sure, right)
     kept = sure >= threshold
     print(f"{name}: ถูกทั้งหมด {right.mean():.1%} | เกณฑ์ {threshold:.2f} | "
           f"เตือน {(~kept).mean():.1%} ของภาพ | ภาพที่ไม่เตือนถูก {right[kept].mean():.1%} | "

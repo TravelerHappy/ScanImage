@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-SIZE = 512  # longest side of the final image
+SIZE = 768  # longest side of the final image
 
 
 def smooth(g, n, h, w, lo, hi):
@@ -17,7 +17,7 @@ def smooth(g, n, h, w, lo, hi):
 
 def background(g, h, w):
     base = (g.integers(15, 235) + g.normal(0, 16, 3)).astype(np.float32)
-    kind = g.integers(0, 6)
+    kind = g.integers(0, 7)
     if kind == 0:    # plain desk with a soft gradient
         ramp = np.linspace(-25, 25, w, dtype=np.float32)[None, :, None]
         img = np.broadcast_to(base + ramp, (h, w, 3)).copy()
@@ -45,6 +45,17 @@ def background(g, h, w):
             else:
                 cv2.line(img, p, (int(g.integers(0, w)), int(g.integers(0, h))), c, int(g.integers(3, 40)))
         img = cv2.GaussianBlur(img, (0, 0), g.uniform(1, 9))
+    elif kind == 5:  # basket or wicker: light and dark strands crossing over and under
+        s = int(g.integers(14, 60))
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        t = g.uniform(0, np.pi)
+        u, v = (xx * np.cos(t) + yy * np.sin(t)) / s, (-xx * np.sin(t) + yy * np.cos(t)) / (s * g.uniform(.4, 1))
+        over = (np.floor(u) + np.floor(v)) % 2
+        strand = np.where(over > 0, np.sin((u % 1) * np.pi), np.sin((v % 1) * np.pi)) ** .6
+        pale = (np.floor(u * g.uniform(.3, 1)) + np.floor(v) * int(g.integers(1, 3))) % int(g.integers(2, 4)) == 0
+        dark, light = base * g.uniform(.1, .5), np.minimum(base * .4 + g.uniform(110, 160), 255)
+        img = np.where(pale[..., None], light, dark) * (.35 + .65 * strand[..., None])
+        img = cv2.GaussianBlur(img.astype(np.float32), (0, 0), g.uniform(.6, 3))
     else:            # near-black surface or very soft, out-of-focus room
         img = base * g.uniform(.1, .5) + smooth(g, int(g.integers(2, 6)), h, w, -20, 45)[..., None]
     return np.clip(img, 0, 255).astype(np.uint8)

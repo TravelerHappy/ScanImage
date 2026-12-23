@@ -14,3 +14,7 @@ __pycache__/
 
 # ไฟล์ชั่วคราวตอนเทรน ViT
 training/runs/
+
+# ภาพที่เตรียมไว้สำหรับเทรน สร้างใหม่ได้
+training/prep/
+dataset/generator/titles/

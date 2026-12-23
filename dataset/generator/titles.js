@@ -1,0 +1,44 @@
+// Header strips only, for teaching the models to read document titles.
+// Every type shares the same header styles, so the wording of the title is the only clue.
+// usage: node titles.js <outDir> [--n 18000]
+const fs = require('fs'), path = require('path');
+const { chromium } = require('playwright');
+const L = require('./lib'), { MONO, headBox } = require('./varied');
+const TITLES = {
+  invoice: [['ใบแจ้งหนี้', 'ใบแจ้งหนี้', 'ใบแจ้งหนี้ / ใบวางบิล', 'ใบแจ้งหนี้ / ใบส่งของ', 'INVOICE'], 'INVOICE'],
+  tax_invoice: [['ใบกำกับภาษี', 'ใบกำกับภาษี', 'ใบกำกับภาษีเต็มรูป', 'ใบกำกับภาษี / ใบส่งของ', 'TAX INVOICE'], 'TAX INVOICE'],
+  bank_statement: [['รายการเดินบัญชี', 'รายการเดินบัญชีเงินฝาก', 'ใบแสดงรายการบัญชี', 'ACCOUNT STATEMENT'], 'ACCOUNT STATEMENT'],
+  credit_card_statement: [['ใบแจ้งยอดบัตรเครดิต', 'ใบแจ้งยอดบัญชีบัตรเครดิต', 'CREDIT CARD STATEMENT'], 'CREDIT CARD STATEMENT'],
+  payslip: [['สลิปเงินเดือน', 'ใบแจ้งเงินเดือน', 'ใบจ่ายเงินเดือน', 'PAY SLIP'], 'PAY SLIP'],
+  transfer_slip: [['โอนเงินสำเร็จ', 'โอนเงินสำเร็จ', 'จ่ายบิลสำเร็จ', 'ชำระเงินสำเร็จ', 'เติมเงินสำเร็จ', 'ทำรายการสำเร็จ', 'รายการชำระเงินสำเร็จ', 'รายการโอนเงินสำเร็จ', 'Transfer Successful', 'Payment Successful'], ''],
+  withholding_tax: [['หนังสือรับรองการหักภาษี ณ ที่จ่าย', 'หนังสือรับรองการหักภาษี ณ ที่จ่าย', 'หนังสือรับรองหัก ณ ที่จ่าย', 'WITHHOLDING TAX CERTIFICATE'], ''],
+  receipt: [['ใบเสร็จรับเงิน', 'ใบเสร็จรับเงิน', 'ใบเสร็จรับเงิน / RECEIPT', 'RECEIPT'], 'RECEIPT'],
+};
+const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; };
+const out = process.argv[2], n = +arg('n', 18000);
+const order = ['invoice', 'tax_invoice', 'invoice', 'tax_invoice', ...Object.keys(TITLES).slice(2)]; // the look-alike pair gets twice as many
+const face = (f) => ['Regular', 'Bold'].filter((w) => fs.existsSync(`${__dirname}/fonts/${f}-${w}.ttf`)).map((w) => `@font-face{font-family:${f};font-weight:${w === 'Bold' ? 700 : 400};src:url(data:font/ttf;base64,${fs.readFileSync(`${__dirname}/fonts/${f}-${w}.ttf`).toString('base64')})}`).join('');
+const css = [...L.FONTS, ...L.HAND, ...MONO].map(face).join('') + `*{box-sizing:border-box}body{margin:0;color:#222;line-height:1.5}.doc{overflow:hidden}.row{display:flex;justify-content:space-between;gap:14px}.g{color:#666}.s{font-size:.86em}table{width:100%;border-collapse:collapse}.box{border:1px solid #999;padding:12px 16px}`;
+(async () => {
+  for (const t of Object.keys(TITLES)) fs.mkdirSync(path.join(out, t), { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  let next = 0;
+  const where = []; // the box of each title, so a found text line can be checked against it
+  await Promise.all([1, 2, 3, 4].map(async () => {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 500 } });
+    await page.setContent(`<style>${css}</style><div id="root"></div>`);
+    await page.evaluate((fs_) => Promise.all(fs_.flatMap((f) => [document.fonts.load(`16px ${f}`, 'กA'), document.fonts.load(`700 16px ${f}`, 'กA')])), L.FONTS);
+    while (next < n) {
+      const i = next++, t = order[i % order.length], x = L.context(`title/${i}`), [names, sub] = TITLES[t];
+      const w = x.r.int(800, 1050), who = x.r.chance(0.6) ? x.co : x.bank;
+      const extra = `${x.addr()}<br>${x.r.chance(0.7) ? 'เลขประจำตัวผู้เสียภาษี ' + x.tax() : 'โทร ' + x.phone()}`;
+      const body = L.header(x, who, x.r.pick(names), sub, extra) + `<div style="height:${x.r.int(8, 34)}px"></div>` + headBox(x, `${x.co2}<br>${x.addr()}<br>วันที่ ${x.date()}`);
+      const html = `<div class="doc" style="width:${w}px;height:${Math.round(w * 0.35)}px;padding:50px ${x.padX}px;background:${x.paper}">${body}</div>`;
+      const { title, ...box } = await page.evaluate(([h, f, s]) => { const e = document.getElementById('root'); e.style.cssText = `font-family:${f};font-size:${s}px`; e.innerHTML = h; const b = e.firstElementChild.getBoundingClientRect(), q = document.createRange(); q.selectNodeContents(e.querySelector('[data-title]')); const v = q.getBoundingClientRect(); return { width: b.width, height: b.height, title: [v.x, v.y, v.right, v.bottom].map(Math.round) }; }, [html, x.font, x.fs]);
+      await page.screenshot({ path: path.join(out, t, `${String(i).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 90, clip: { x: 0, y: 0, ...box } });
+      where.push([`${t}/${String(i).padStart(5, '0')}.jpg`, t, ...title].join(','));
+    }
+  }));
+  fs.writeFileSync(path.join(out, 'titles.csv'), 'file,label,x0,y0,x1,y1\n' + where.sort().join('\n') + '\n');
+  await browser.close();
+})();
