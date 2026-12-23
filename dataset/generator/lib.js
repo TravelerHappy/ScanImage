@@ -158,4 +158,4 @@ function ledger(x, n) {
 
 const page = (x, body, w = 1000, h = 1414) => `<div class="doc" style="width:${w}px;min-height:${h}px;padding:50px ${x.padX}px;background:${x.paper}">${body}</div>`;
 
-module.exports = { FONTS, HAND, GOODS, FOODS, MONTHS, money, round2, pad, bahtText, context, kv, table, logo, header, qr, barcode, signature, signRow, ledger, page };
+module.exports = { FONTS, HAND, BANKS, GOODS, FOODS, MONTHS, money, round2, pad, bahtText, context, kv, table, logo, header, qr, barcode, signature, signRow, ledger, page };

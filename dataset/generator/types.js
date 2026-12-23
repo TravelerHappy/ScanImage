@@ -1,7 +1,8 @@
 // One entry per document type. To drop a type, delete its entry; to add one, write a new entry.
+// varied: a randomly composed layout (see varied.js), used for most training images.
 // layouts: each function returns HTML. The LAST layout of every type is never used for training,
 // only for the "unseen_layout" test split.
-const L = require('./lib');
+const L = require('./lib'), V = require('./varied');
 const { kv, table, header, qr, barcode, signRow, ledger, page, money, round2, pad } = L;
 
 // ---------- transfer slip ----------
@@ -47,7 +48,7 @@ function sale(x) {
   const sub = items.reduce((a, i) => a + i.t, 0), vat = round2(sub * 0.07);
   return { items, sub, vat, total: round2(sub + vat) };
 }
-function sales(tax) {
+function sales(tax, only) {
   const parts = (x) => {
     const s = sale(x), no = (tax ? x.r.pick(['TX', 'TAX', 'IV']) : x.r.pick(['INV', 'IV', 'BL'])) + '-' + x.r.digits(5);
     const blank = Array(x.r.int(0, 6)).fill(['', '', '', '', '']);
@@ -61,6 +62,7 @@ function sales(tax) {
       sign: () => signRow(x, tax ? ['ผู้รับสินค้า', 'ผู้มีอำนาจลงนาม'] : ['ผู้รับวางบิล', 'ผู้วางบิล']),
     };
   };
+  if (only) return parts;
   return [
     (x) => { const p = parts(x); return page(x, `${p.head()}<div class="row" style="margin:24px 0"><div class="box" style="flex:1">${p.cust}</div>${kv(p.meta, 'width:280px;padding:12px;border:1px solid #999')}</div>${p.items()}${p.sum}${p.foot}${p.sign()}`); },
     (x) => { const p = parts(x); return page(x, `${p.head()}${kv(p.meta, 'width:300px;margin:18px 0 0 auto')}<div style="margin:18px 0">${p.cust}</div>${p.items()}<div class="row" style="align-items:flex-start"><div style="flex:1">${p.foot}</div>${p.sum}</div>${p.sign()}`); },
@@ -200,14 +202,14 @@ const withholding = [
 ];
 
 module.exports = {
-  transfer_slip: { th: 'สลิปโอนเงิน', layouts: slip },
-  receipt: { th: 'ใบเสร็จรับเงิน', layouts: receipt },
-  invoice: { th: 'ใบแจ้งหนี้', layouts: sales(false) },
-  tax_invoice: { th: 'ใบกำกับภาษี', layouts: sales(true) },
-  passbook: { th: 'หน้าสมุดบัญชีเงินฝาก', layouts: passbook },
-  cheque: { th: 'เช็คธนาคาร', layouts: cheque },
-  bank_statement: { th: 'รายการเดินบัญชี (Statement)', layouts: statement },
-  credit_card_statement: { th: 'ใบแจ้งยอดบัตรเครดิต', layouts: credit },
-  payslip: { th: 'สลิปเงินเดือน', layouts: payslip },
-  withholding_tax: { th: 'หนังสือรับรองหักภาษี ณ ที่จ่าย', layouts: withholding },
+  transfer_slip: { th: 'สลิปโอนเงิน', layouts: slip, varied: V.slip },
+  receipt: { th: 'ใบเสร็จรับเงิน', layouts: receipt, varied: V.receipt },
+  invoice: { th: 'ใบแจ้งหนี้', layouts: sales(false), varied: V.invoice(sales(false, true)) },
+  tax_invoice: { th: 'ใบกำกับภาษี', layouts: sales(true), varied: V.invoice(sales(true, true)) },
+  passbook: { th: 'หน้าสมุดบัญชีเงินฝาก', layouts: passbook, varied: V.passbook({ cols: PB, rows: pbRows, head: pbHead, info: pbInfo }) },
+  cheque: { th: 'เช็คธนาคาร', layouts: cheque, varied: V.cheque({ data: chequeData, bg: chequeBg, micr, fill, amount, signLine, bankTop }) },
+  bank_statement: { th: 'รายการเดินบัญชี (Statement)', layouts: statement, varied: V.statement(stmt) },
+  credit_card_statement: { th: 'ใบแจ้งยอดบัตรเครดิต', layouts: credit, varied: V.credit(card) },
+  payslip: { th: 'สลิปเงินเดือน', layouts: payslip, varied: V.payslip(pay, (x) => signRow(x, ['ผู้รับเงิน'])) },
+  withholding_tax: { th: 'หนังสือรับรองหักภาษี ณ ที่จ่าย', layouts: withholding, varied: V.withholding(wht) },
 };

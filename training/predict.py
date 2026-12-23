@@ -9,6 +9,7 @@ import numpy as np
 
 from common import CLASSES, letterbox
 from hog_features import hog_one
+from paper import straighten
 
 MODELS = ("vit", "svm_hog", "rf_hog")
 VIT_SIZE = 224
@@ -40,15 +41,20 @@ class Classifier:
         else:
             raise ValueError(f"ไม่รู้จักโมเดล {name}")
 
+    def vit(self, img):
+        x = letterbox(img, VIT_SIZE).transpose(2, 0, 1)[None].astype(np.float32) / 127.5 - 1
+        z = self.model.run(None, {"image": x})[0][0]
+        e = np.exp(z - z.max())
+        return e / e.sum()
+
     def predict_proba(self, pil_image):
         """คืนค่าความน่าจะเป็น 10 ตัว เรียงตาม CLASSES"""
         img = prepare(pil_image)
+        paper = straighten(img)  # ตัดพื้นหลังออกถ้าหากระดาษเจอ
         if self.name == "vit":
-            x = letterbox(img, VIT_SIZE).transpose(2, 0, 1)[None].astype(np.float32) / 127.5 - 1
-            z = self.model.run(None, {"image": x})[0][0]
-            e = np.exp(z - z.max())
-            return e / e.sum()
-        return self.model.predict_proba(hog_one(img, **self.hog)[None])[0]
+            views = [paper] if paper is img else [img, paper]
+            return np.mean([self.vit(v) for v in views], axis=0)
+        return self.model.predict_proba(hog_one(paper, **self.hog)[None])[0]
 
     def predict(self, pil_image):
         return CLASSES[int(np.argmax(self.predict_proba(pil_image)))]
