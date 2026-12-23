@@ -1,0 +1,36 @@
+// Step 1: draw clean documents. usage: node render.js <outDir> [--train N] [--other N] [--types a,b]
+const fs = require('fs'), path = require('path');
+const { chromium } = require('playwright');
+const types = require('./types'), { context, FONTS, HAND } = require('./lib');
+const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; };
+const out = process.argv[2], nTrain = +arg('train', 500), nOther = +arg('other', 100);
+const names = arg('types', Object.keys(types).join(',')).split(',');
+
+const jobs = [];
+for (const t of names) for (const [split, n] of [['train', nTrain], ['val', nOther], ['test', nOther], ['test_unseen_layout', nOther]]) {
+  const k = types[t].layouts.length;
+  for (let i = 0; i < n; i++) jobs.push({ t, split, i, layout: split === 'test_unseen_layout' ? k - 1 : i % (k - 1) });
+}
+const face = (f) => ['Regular', 'Bold'].filter((w) => fs.existsSync(`${__dirname}/fonts/${f}-${w}.ttf`)).map((w) => `@font-face{font-family:${f};font-weight:${w === 'Bold' ? 700 : 400};src:url(data:font/ttf;base64,${fs.readFileSync(`${__dirname}/fonts/${f}-${w}.ttf`).toString('base64')})}`).join('');
+const css = [...FONTS, ...HAND].map(face).join('') + `*{box-sizing:border-box}body{margin:0;color:#222;line-height:1.5}.doc{overflow:hidden}.row{display:flex;justify-content:space-between;gap:14px}.g{color:#666}.s{font-size:.86em}.n{text-align:right;white-space:nowrap}h1{margin:6px 0;line-height:1.3}table{width:100%;border-collapse:collapse}th,td{text-align:left}th.n,td.n{text-align:right}.box{border:1px solid #999;padding:12px 16px}`;
+
+(async () => {
+  for (const t of names) for (const s of ['train', 'val', 'test', 'test_unseen_layout']) fs.mkdirSync(path.join(out, s, t), { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  let next = 0;
+  const worker = async () => {
+    const page = await browser.newPage({ viewport: { width: 1320, height: 1500 } });
+    await page.setContent(`<style>${css}</style><div id="root"></div>`);
+    await page.evaluate((fs_) => Promise.all(fs_.flatMap((f) => [document.fonts.load(`16px ${f}`, 'กA'), document.fonts.load(`700 16px ${f}`, 'กA')])), [...FONTS, ...HAND]);
+    while (next < jobs.length) {
+      const j = jobs[next++];
+      const x = context(`${j.t}/${j.split}/${j.i}`);
+      const html = types[j.t].layouts[j.layout](x);
+      const box = await page.evaluate(([h, f, s]) => { const e = document.getElementById('root'); e.style.cssText = `font-family:${f};font-size:${s}px`; e.innerHTML = h; const b = e.firstElementChild.getBoundingClientRect(); return { width: b.width, height: Math.min(b.height, 2000) }; }, [html, x.font, x.fs]);
+      await page.screenshot({ path: path.join(out, j.split, j.t, `${String(j.i).padStart(4, '0')}_L${j.layout}.jpg`), type: 'jpeg', quality: 92, clip: { x: 0, y: 0, ...box }, fullPage: true });
+      if (next % 1000 === 0) console.log(next, '/', jobs.length);
+    }
+  };
+  await Promise.all([1, 2, 3, 4].map(worker));
+  await browser.close();
+})();
