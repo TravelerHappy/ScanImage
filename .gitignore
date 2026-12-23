@@ -11,3 +11,6 @@ real-photos/
 node_modules/
 __pycache__/
 .venv/
+
+# ไฟล์ชั่วคราวตอนเทรน ViT
+training/runs/
