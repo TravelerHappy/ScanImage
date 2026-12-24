@@ -169,10 +169,22 @@ def screen(g, doc):
     return doc.copy()
 
 
+def partial(g, doc):
+    """only part of the page in view, often without its title; done to every type alike"""
+    h, w = doc.shape[:2]
+    if g.random() < .5:
+        return doc[int(h * g.uniform(.12, .35)):].copy()
+    kh, kw = g.uniform(.5, .85), g.uniform(.75, 1)
+    y, x = int(h * g.uniform(0, 1 - kh)), int(w * g.uniform(0, 1 - kw))
+    return doc[y:y + int(h * kh), x:x + int(w * kw)].copy()
+
+
 def one(job):
     src, dst = job
     g = np.random.default_rng(zlib.crc32("/".join(Path(src).parts[-3:]).encode()))
     doc = cv2.imread(src)
+    if Path(src).name.startswith("r4_") and g.random() < .15:
+        doc = partial(g, doc)
     kind = str(g.choice(["screen", "scan", "photo"], p=[.3, .15, .55]))
     img = {"screen": lambda: screen(g, doc), "scan": lambda: scan(g, doc), "photo": lambda: photo(g, doc)}[kind]()
     k = SIZE / max(img.shape[:2])
