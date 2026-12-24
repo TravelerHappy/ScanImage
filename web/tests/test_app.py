@@ -78,7 +78,21 @@ def test_image_is_prepared_once_for_all_models(seen):
     (0.3, [3, 3], "unknown"), (0.9, [], "clear"),
 ])
 def test_level(top, others, expected):
-    assert level(sure_of(3, top), [sure_of(i, 0.8) for i in others], 0.5) == expected
+    answers = {"svm_hog": sure_of(3, top), **{f"other{n}": sure_of(i, 0.8) for n, i in enumerate(others)}}
+    assert level(answers, "svm_hog", 0.5) == expected
+
+
+@pytest.mark.parametrize("chosen, vit_top, expected", [
+    ("svm_hog", 0.9, "unknown"), ("rf_hog", 0.9, "unknown"), ("svm_hog", 0.6, "unsure"), ("rf_hog", 0.6, "unsure"),
+])
+def test_svm_and_forest_agreeing_is_weak_when_vit_is_sure_of_another(chosen, vit_top, expected):
+    answers = {"vit": sure_of(1, vit_top), "svm_hog": sure_of(3, 0.8), "rf_hog": sure_of(3, 0.8)}
+    assert level(answers, chosen, 0.5) == expected
+
+
+def test_vit_and_one_other_agreeing_is_still_unsure():
+    answers = {"vit": sure_of(3, 0.9), "svm_hog": sure_of(3, 0.8), "rf_hog": sure_of(5, 0.9)}
+    assert level(answers, "vit", 0.5) == level(answers, "svm_hog", 0.5) == "unsure"
 
 
 def test_phone_rotation_is_applied(seen):
