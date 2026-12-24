@@ -78,12 +78,12 @@ function percent(p) {
 function showResult(data) {
   const box = $("result");
   const parts = [];
-  if (data.low_confidence) {
-    parts.push(el("p", "โมเดลไม่มั่นใจกับรูปนี้ ควรตรวจด้วยตาอีกครั้ง หรือลองโมเดลอื่น", "flag"));
-  }
-  parts.push(el("p", data.low_confidence ? "ใกล้เคียงที่สุดคือ" : "เอกสารนี้น่าจะเป็น", "muted"));
+  const unknown = data.level === "unknown";
+  if (unknown) parts.push(el("p", "ไม่รู้จักเอกสารนี้แน่ชัด อาจไม่ใช่เอกสารใน 10 ประเภท ควรตรวจด้วยตาอีกครั้ง", "flag"));
+  parts.push(el("p", unknown ? "ใกล้เคียงที่สุดคือ" : "เอกสารนี้น่าจะเป็น", "muted"));
   parts.push(el("p", data.predictions[0].th, "answer"));
   parts.push(el("p", data.predictions[0].en, "muted"));
+  if (data.level === "unsure") parts.push(el("p", "มีโมเดลอื่นที่ตอบต่างจากนี้", "muted"));
 
   const list = el("ul", undefined, "bars");
   for (const item of data.predictions.slice(0, 3)) {
@@ -94,7 +94,7 @@ function showResult(data) {
     list.append(row);
   }
   parts.push(list);
-  parts.push(el("p", `ตรวจด้วย ${data.model_name} ใช้เวลา ${data.milliseconds} มิลลิวินาที เปอร์เซ็นต์คือความมั่นใจของโมเดล ไม่ใช่โอกาสที่จะถูก และเทียบข้ามโมเดลไม่ได้`, "muted"));
+  parts.push(el("p", `ตรวจด้วย ${data.model_name} ใช้เวลา ${data.milliseconds} มิลลิวินาที รวมเวลาที่โมเดลอื่นช่วยตรวจ เปอร์เซ็นต์คือความมั่นใจของโมเดล ไม่ใช่โอกาสที่จะถูก และเทียบข้ามโมเดลไม่ได้`, "muted"));
   box.replaceChildren(...parts);
   box.hidden = false;
   box.focus({ preventScroll: true });
@@ -114,7 +114,11 @@ async function loadModels() {
     input.name = "model";
     input.value = model.id;
     input.disabled = !model.ready;
-    input.addEventListener("change", updateButton);
+    input.addEventListener("change", () => {
+      if (state.busy) state.busy.abort();
+      hideResult(); // ผลเดิมเป็นของโมเดลก่อนหน้า
+      updateButton();
+    });
     const notes = [model.ready ? model.summary : "ยังไม่พร้อมใช้ เพราะโหลดไฟล์โมเดลไม่ได้"];
     if (model.ready && model.accuracy !== null) {
       notes.push(`ภาพจำลองแบบที่เคยเรียน ถูก ${Math.round(model.accuracy * 100)}% แบบที่ไม่เคยเห็น ถูก ${Math.round(model.unseen_accuracy * 100)}%`);
