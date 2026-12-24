@@ -35,6 +35,31 @@ def predict(model, pages, lines, device, batch=128):
                           for i in range(0, len(pages), batch)])
 
 
+COPIES = 3
+
+
+def read_lines(reader, lines, file, batch=1024):
+    """ให้ reader อ่านทุกบรรทัดไว้ล่วงหน้า เพราะ reader ไม่เปลี่ยนแล้วตอนเทรน ViT แต่ละชุดขยับบรรทัดต่างกันเล็กน้อย
+    คืน (ชุด, ภาพ, บรรทัด, สรุป) และบอกว่าบรรทัดไหนมีตัวหนังสือ เก็บลง file เพื่อเทรนต่อได้เร็วเมื่อหยุดกลางทาง"""
+    if file.exists():
+        c = torch.load(file, weights_only=True)
+        return c["read"], c["found"]
+    found = torch.from_numpy(np.stack([lines[i].any((1, 2)) for i in range(len(lines))]))
+    read = torch.zeros(COPIES, *found.shape, reader.config["dim"], dtype=torch.bfloat16)
+    where, device = found.nonzero(), reader.pos.device
+    reader.eval()
+    with torch.no_grad(), torch.autocast(device.type, torch.bfloat16):
+        for w in where.split(batch):
+            i, k = w.T
+            clean = torch.from_numpy(np.stack([lines[a, b] for a, b in w.tolist()]))
+            for c in range(COPIES):
+                g = np.random.default_rng((c, *w[0].tolist()))
+                x = clean if c == 0 else torch.roll(clean, (int(g.integers(-2, 3)), int(g.integers(-4, 5))), (1, 2)) * float(g.uniform(.75, 1))
+                read[c, i, k] = reader.summary(x.to(device).float() / 255).to("cpu", torch.bfloat16)
+    torch.save({"read": read, "found": found}, file)
+    return read, found
+
+
 def subset(y, share):
     """เลือกภาพบางส่วนโดยให้ทุกประเภทมีจำนวนเท่ากัน ใช้ทำ learning curve"""
     g = np.random.default_rng(0)
@@ -45,21 +70,26 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("data")
     ap.add_argument("out")
-    ap.add_argument("--epochs", type=int, default=56, help="จำนวนรอบเมื่อใช้ภาพครบ ถ้าใช้ภาพบางส่วน จำนวนครั้งที่เรียนยังเท่าเดิม")
+    ap.add_argument("--epochs", type=int, default=32, help="จำนวนรอบเมื่อใช้ภาพครบ ถ้าใช้ภาพบางส่วน จำนวนครั้งที่เรียนยังเท่าเดิม")
     ap.add_argument("--share", type=float, default=1.)
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--start", help="vit.pt ที่จะเรียนต่อ")
     args = ap.parse_args()
     out, data = Path(args.out), Path(args.data)
     out.mkdir(parents=True, exist_ok=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     torch.manual_seed(0)
     load = lambda n: np.load(data / f"{n}.npy", mmap_mode="r")
-    pages, lines = [load("train_full"), load("train_paper")], load("train_lines")
-    y, vy = load("train_y")[:], torch.from_numpy(load("val_y")[:])
+    # แต่ละภาพมีสองขนาด (ขนาดเดิมและภาพเล็ก) แต่ละครั้งที่เรียนสุ่มใช้ขนาดเดียว
+    pages, lines = [[load(f"train_{size}{kind}") for kind in ("full", "paper")] for size in ("", "small_")], [load("train_lines"), load("train_small_lines")]
+    y, vy = load("train_y")[:], torch.from_numpy(np.array(load("val_y")))
     chosen = subset(y, args.share)
     model = ViT(classes=len(CLASSES))
     model.reader.load_state_dict(torch.load(out / "reader.pt", weights_only=True)["state"])
+    if args.start:
+        old = torch.load(args.start, weights_only=True)["state"]
+        model.load_state_dict({k: v for k, v in old.items() if not k.startswith("reader.")}, strict=False)
     model = model.to(device)
     print(f"parameters {sum(p.numel() for p in model.parameters()):,}  device {device}  images {len(chosen)}", flush=True)
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args.lr, weight_decay=.05)
@@ -74,11 +104,9 @@ def main():
         start, best, log = c["epoch"] + 1, c["best"], c["log"]
     pool = ThreadPoolExecutor()
 
-    def example(j, use_paper, seed):
-        g = np.random.default_rng((*seed, 1))
-        text = np.roll(lines[j], g.integers((-2, -4), (3, 5)), (1, 2)) * g.uniform(.75, 1.)
-        text[g.random(len(text)) < .1] = 0  # สุ่มซ่อนบางบรรทัด โมเดลจะได้ไม่พึ่งชื่อเอกสารอย่างเดียว
-        return augment(pages[use_paper][j], seed), text.astype(np.uint8)
+    t = time.time()
+    read = [read_lines(model.reader, v, out / f"vit_lines{k}.pt") for k, v in enumerate(lines)]
+    print(f"lines read in {time.time() - t:.0f}s", flush=True)
 
     for epoch in range(start, args.epochs):
         t, losses = time.time(), []
@@ -88,25 +116,32 @@ def main():
         batches = [order[i * args.batch:(i + 1) * args.batch] for i in range(steps)]
 
         def make(i):
-            pick = np.random.default_rng((epoch, i)).random(args.batch) < PAPER_SHARE
-            a = [example(int(j), int(p), (epoch, i, n)) for n, (j, p) in enumerate(zip(batches[i], pick))]
-            return np.stack([v[0] for v in a]), np.stack([v[1] for v in a])
+            g = np.random.default_rng((epoch, i))
+            pick, size = g.random(args.batch) < PAPER_SHARE, g.integers(0, 2, args.batch)
+            return np.stack([augment(pages[k][int(p)][int(j)], (epoch, i, n)) for n, (j, p, k) in enumerate(zip(batches[i], pick, size))]), size
 
         ahead = [pool.submit(make, i) for i in range(min(4, steps))]
         for i in range(steps):
-            page, text = ahead.pop(0).result()
+            (page, size), j = ahead.pop(0).result(), torch.from_numpy(batches[i])
+            found = torch.stack([read[k][1][a] for k, a in zip(size, batches[i])])
+            summary = torch.stack([read[k][0][c, a] for k, a, c in zip(size, batches[i], torch.randint(COPIES, (len(j),)).tolist())])
+            # สุ่มซ่อนบางบรรทัด และบางภาพซ่อนบรรทัดตัวใหญ่ทั้งหมด โมเดลจะได้ไม่พึ่งชื่อเอกสารอย่างเดียว
+            hide = torch.rand(len(j), found.shape[1])
+            hide[:, :3] -= (torch.rand(len(j), 1) < .15) * 1.
+            seen = (found & (hide > .1)).float()[..., None]
             if i + 4 < steps:
                 ahead.append(pool.submit(make, i + 4))
             with torch.autocast(device, torch.bfloat16):
-                logits = model(to_tensor(page).to(device), line_tensor(text).to(device))
+                logits = model.classify(to_tensor(page).to(device), summary.to(device), seen.to(device))
             loss = F.cross_entropy(logits.float(), torch.from_numpy(y[batches[i]]).to(device), label_smoothing=.1)
             opt.zero_grad(); loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.)
             opt.step(); sched.step()
             losses.append(loss.item())
-        p = predict(model, load("val_full"), load("val_lines"), device) + predict(model, load("val_paper"), load("val_lines"), device)
-        acc = (p.argmax(1) == vy).float().mean().item()
+        ok = [(sum(predict(model, load(f"val_{size}{kind}"), load(f"val_{size}lines"), device) for kind in ("full", "paper")).argmax(1) == vy).float().mean().item() for size in ("", "small_")]
+        acc = sum(ok) / 2
         log.append([epoch + 1, round(float(np.mean(losses)), 4), round(acc, 4), round(time.time() - t, 1)])
+        print(f"val {ok[0]:.4f} small images {ok[1]:.4f}", end="  ")
         print("epoch {} loss {} val {} time {}s".format(*log[-1]), flush=True)
         if acc >= best:  # เก็บรอบที่ได้คะแนน val ดีที่สุด
             best = acc

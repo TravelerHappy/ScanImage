@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from common import read_rows
-from lines import STRIP_W, cut, find_lines
+from lines import cut, find_lines
 from paper import straighten
 from pipeline import shrink
 
@@ -33,9 +33,9 @@ def titled(job):
     img = np.clip((img.astype(np.float32) - 255) * g.uniform(.5, 1) + g.uniform(170, 255) + g.normal(0, g.uniform(0, 7), img.shape), 0, 255).astype(np.uint8)
     img = cv2.imdecode(cv2.imencode(".jpg", img, [1, int(g.integers(45, 95))])[1], 1)
     x0, y0, x1, y1 = box
-    c = (m[:, :2] @ np.array([[x0, x1, x0, x1], [y0, y0, y1, y1]]) + m[:, 2:]) * STRIP_W / img.shape[1]
+    ink, boxes, to_strip = find_lines(img)
+    c = to_strip[:, :2] @ (m[:, :2] @ np.array([[x0, x1, x0, x1], [y0, y0, y1, y1]]) + m[:, 2:]) + to_strip[:, 2:]
     tx0, ty0, tx1, ty1 = *c.min(1), *c.max(1)
-    ink, boxes = find_lines(img)
     res = []
     for b in boxes:
         ix = max(0, min(b[2], tx1) - max(b[0], tx0)) / (b[2] - b[0])
@@ -51,7 +51,7 @@ def titled(job):
 def untitled(path):
     """เอกสารประเภทที่ไม่อยู่ใน TITLES ทุกบรรทัดจึงตอบว่าไม่ใช่"""
     cv2.setNumThreads(1)
-    ink, boxes = find_lines(straighten(shrink(cv2.imread(path))))
+    ink, boxes, _ = find_lines(straighten(shrink(cv2.imread(path))))
     return [(cut(ink, b), 0) for b in boxes]
 
 
