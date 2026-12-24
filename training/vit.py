@@ -2,7 +2,7 @@
 
 โมเดลดูเอกสารสองแบบพร้อมกัน
 1. ทั้งหน้าแบบย่อ 224x224 เพื่อดูการจัดวาง ตัดเป็นช่องสี่เหลี่ยมเล็ก ๆ (patch) แต่ละช่องคลี่เป็นแถวตัวเลขแล้วผ่านชั้น Linear ธรรมดา
-2. บรรทัดตัวใหญ่ที่สุดบนหัวกระดาษ (lines.py) ที่ Reader อ่านแล้ว เพื่อแยก "ใบแจ้งหนี้" กับ "ใบกำกับภาษี"
+2. บรรทัดตัวหนังสือ (lines.py) ที่ Reader อ่านแล้ว ทั้งชื่อเอกสารและคำในเนื้อหา เพื่อแยก "ใบแจ้งหนี้" กับ "ใบกำกับภาษี"
 จากนั้น self-attention ให้ทุกช่องและทุกบรรทัด "มอง" กันและกัน เพื่อเรียนรู้ว่าส่วนต่าง ๆ ของเอกสารสัมพันธ์กันอย่างไร
 """
 import torch
@@ -62,6 +62,7 @@ class ViT(nn.Module):
         self.line = nn.Linear(reader.config["dim"], dim)
         self.rank = nn.Parameter(torch.randn(1, COUNT, dim) * .02)  # บอกว่าเป็นบรรทัดที่ใหญ่อันดับเท่าไร
         self.title = nn.Linear(reader.config["classes"], classes)
+        self.words = nn.Linear(reader.config["words"], classes)
         for m in self.modules():
             if isinstance(m, nn.Linear):
                 nn.init.trunc_normal_(m.weight, std=0.02)
@@ -83,11 +84,14 @@ class ViT(nn.Module):
 
     def forward(self, page, lines):
         """lines: (จำนวนภาพ, COUNT, 32, 160) ค่า 0 ถึง 1"""
-        x = self.tokens(page)
-        s = self.reader.summary(lines.flatten(0, 1))
-        found = (lines.amax((2, 3)) > 0).to(s.dtype)[..., None]  # บรรทัดว่างไม่มีข้อมูล
-        title = (self.reader.out(s).softmax(1).unflatten(0, lines.shape[:2]) * found).amax(1)  # คะแนนสูงสุดของชื่อแต่ละแบบ
-        x = torch.cat([x, self.line(s.unflatten(0, lines.shape[:2])) * found + self.rank], 1)
+        s = self.reader.summary(lines.flatten(0, 1)).unflatten(0, lines.shape[:2])
+        return self.classify(page, s, (lines.amax((2, 3)) > 0).to(s.dtype)[..., None])
+
+    def classify(self, page, s, found):
+        """s: สรุปของแต่ละบรรทัดจาก reader.summary, found: 0 คือบรรทัดว่างหรือถูกซ่อน (จำนวนภาพ, COUNT, 1)"""
+        title = (self.reader.out(s).softmax(2) * found).amax(1)  # คะแนนสูงสุดของชื่อแต่ละแบบ
+        words = (self.reader.words(s).log_softmax(2).clamp(min=-4) * found).sum(1) / found.sum(1).clamp(min=1).sqrt()  # คำในเนื้อหารวมกันทุกบรรทัด
+        x = torch.cat([self.tokens(page), self.line(s) * found + self.rank], 1)
         for block in self.blocks:
             x = block(x)
-        return self.head(self.norm(x.mean(1))) + self.title(title)
+        return self.head(self.norm(x.mean(1))) + self.title(title) + self.words(words)

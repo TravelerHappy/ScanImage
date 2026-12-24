@@ -1,6 +1,6 @@
 """เตรียมบรรทัดตัวหนังสือพร้อมคำตอบ ไว้ฝึกให้โมเดลอ่านชื่อเอกสาร
 ใช้: python prepare_lines.py <โฟลเดอร์จาก titles.js> <โฟลเดอร์ financial-documents> <โฟลเดอร์เก็บผล>
-คำตอบ 0 คือไม่ใช่ชื่อเอกสาร (ชื่อบริษัท ที่อยู่ ตัวเลข) คำตอบ 1 ขึ้นไปคือประเภทเอกสารตาม TITLES"""
+คำตอบ 0 คือไม่ใช่ชื่อเอกสาร (ชื่อบริษัท ที่อยู่ ตัวเลข) หรือเป็นชื่อของเอกสารที่อยู่นอก 10 ประเภท คำตอบ 1 ขึ้นไปคือประเภทเอกสารตาม TITLES"""
 import csv
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from common import read_rows
-from lines import STRIP_W, cut, find_lines
+from lines import cut, find_lines
 from paper import straighten
 from pipeline import shrink
 
@@ -33,16 +33,16 @@ def titled(job):
     img = np.clip((img.astype(np.float32) - 255) * g.uniform(.5, 1) + g.uniform(170, 255) + g.normal(0, g.uniform(0, 7), img.shape), 0, 255).astype(np.uint8)
     img = cv2.imdecode(cv2.imencode(".jpg", img, [1, int(g.integers(45, 95))])[1], 1)
     x0, y0, x1, y1 = box
-    c = (m[:, :2] @ np.array([[x0, x1, x0, x1], [y0, y0, y1, y1]]) + m[:, 2:]) * STRIP_W / img.shape[1]
+    ink, boxes, to_strip = find_lines(img)
+    c = to_strip[:, :2] @ (m[:, :2] @ np.array([[x0, x1, x0, x1], [y0, y0, y1, y1]]) + m[:, 2:]) + to_strip[:, 2:]
     tx0, ty0, tx1, ty1 = *c.min(1), *c.max(1)
-    ink, boxes = find_lines(img)
     res = []
     for b in boxes:
         ix = max(0, min(b[2], tx1) - max(b[0], tx0)) / (b[2] - b[0])
         iy = max(0, min(b[3], ty1) - max(b[1], ty0)) / (b[3] - b[1])
         starts = abs(b[0] - tx0) < .12 * (tx1 - tx0)  # ต้องเห็นคำแรกของชื่อเอกสาร
         if ix > .8 and iy > .7 and starts:
-            res.append((cut(ink, b), 1 + TITLES.index(label)))
+            res.append((cut(ink, b), 1 + TITLES.index(label) if label in TITLES else 0))
         elif ix * iy < .1:
             res.append((cut(ink, b), 0))
     return res
@@ -51,7 +51,7 @@ def titled(job):
 def untitled(path):
     """เอกสารประเภทที่ไม่อยู่ใน TITLES ทุกบรรทัดจึงตอบว่าไม่ใช่"""
     cv2.setNumThreads(1)
-    ink, boxes = find_lines(straighten(shrink(cv2.imread(path))))
+    ink, boxes, _ = find_lines(straighten(shrink(cv2.imread(path))))
     return [(cut(ink, b), 0) for b in boxes]
 
 

@@ -10,7 +10,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import app as web  # noqa: E402
-from predictor import CLASSES, Model  # noqa: E402
+from predictor import CLASSES, Model, level  # noqa: E402
 
 
 @pytest.fixture
@@ -18,15 +18,25 @@ def seen(monkeypatch):
     """ใส่โมเดลปลอม และคืนรายการรูปที่โมเดลได้รับ"""
     images = []
 
-    def predict(image):
-        images.append(image)
-        sure = image.width >= image.height
-        top = 0.91 if sure else 0.19
-        return [(1 - top) / 9] * 3 + [top] + [(1 - top) / 9] * 6
+    class Fake:
+        def prepare(self, image):
+            images.append(image)
+            return (image,)
 
-    monkeypatch.setitem(web.models, "fake", Model("fake", "Fake", "", lambda: predict, threshold=0.5))
-    monkeypatch.setitem(web.models, "missing", Model("missing", "Missing", "", _missing))
+        def answer(self, image):
+            return sure_of(3, 0.91 if image.width >= image.height else 0.19)
+
+    monkeypatch.setattr(web, "models", {
+        "fake": Model("fake", "Fake", "", Fake, threshold=0.5),
+        "second": Model("second", "Second", "", Fake),
+        "missing": Model("missing", "Missing", "", _missing),
+    })
     return images
+
+
+def sure_of(index, top):
+    rest = (1 - top) / 9
+    return [rest] * index + [top] + [rest] * (9 - index)
 
 
 def _missing():
@@ -51,11 +61,24 @@ def test_answer_is_sorted_and_complete(seen):
     assert body["predictions"][0]["id"] == "tax_invoice"
     assert len(body["predictions"]) == len(CLASSES) == 10
     assert sum(p["probability"] for p in body["predictions"]) == pytest.approx(1)
-    assert body["low_confidence"] is False
+    assert body["level"] == "clear"
 
 
-def test_low_confidence_is_flagged(seen):
-    assert send(picture((100, 200))).json()["low_confidence"] is True
+def test_low_confidence_is_unknown(seen):
+    assert send(picture((100, 200))).json()["level"] == "unknown"
+
+
+def test_image_is_prepared_once_for_all_models(seen):
+    send(picture())
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize("top, others, expected", [
+    (0.9, [3, 3], "clear"), (0.9, [3, 5], "unsure"), (0.9, [5, 6], "unknown"), (0.9, [5, 5], "unknown"),
+    (0.3, [3, 3], "unknown"), (0.9, [], "clear"),
+])
+def test_level(top, others, expected):
+    assert level(sure_of(3, top), [sure_of(i, 0.8) for i in others], 0.5) == expected
 
 
 def test_phone_rotation_is_applied(seen):

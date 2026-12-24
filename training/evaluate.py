@@ -20,7 +20,7 @@ from predict import MODELS, Classifier
 
 SPLITS = ("train", "val", "test", "test_unseen_layout", "test_turned")  # test_turned คือชุด test ที่ถูกหมุน 90, 180 หรือ 270 องศา
 FILES = {"vit": "vit.onnx", "svm_hog": "svm_hog.joblib", "rf_hog": "rf_hog.joblib"}
-TRAIN_STEP = 12  # ชุด train วัดแค่ 1 ใน 12 (1,000 ภาพ) เพื่อดูว่าโมเดลท่องจำแค่ไหน
+TRAIN_STEP = 24  # ชุด train วัดแค่ 1 ใน 24 (1,000 ภาพ) เพื่อดูว่าโมเดลท่องจำแค่ไหน
 _loaded = {}
 
 
@@ -35,6 +35,18 @@ def answer(job, data, models):
         image = Image.fromarray(turn(np.asarray(image), k))
     ready = _loaded[MODELS[0]].prepare(image)
     return np.stack([_loaded[m].answer(*ready) for m in MODELS])
+
+
+def groups(data, rows):
+    """แบ่งภาพทดสอบเป็นชุดเก่ากับชุดใหม่ ภาษา และมีลายน้ำหรือตราประทับ จาก info.csv ที่ describe.js สร้าง"""
+    file = Path(data) / "info.csv"
+    if not file.exists():
+        return {}
+    with open(file, newline="") as fh:
+        info = {r["file"]: r for r in csv.DictReader(fh)}
+    new = np.array(["r4_" in r["file"] for r in rows])
+    thai, marked = (np.array([info.get(r["file"], {}).get(k) == v for r in rows]) for k, v in (("language", "thai"), ("marked", "1")))
+    return {"round3": ~new, "round4": new, "thai": thai, "english": ~thai, "marked": marked}
 
 
 def main(data, models, out):
@@ -59,6 +71,7 @@ def main(data, models, out):
                     "macro_f1": round(float(f1_score(truth, pred, labels=CLASSES, average="macro", zero_division=0)), 4),
                     "recall_per_class": {c: round(float(cm[j, j] / cm[j].sum()), 3) for j, c in enumerate(CLASSES)},
                     "accuracy_per_look": {k: round(float(ok[looks == k].mean()), 3) for k in ("screen", "scan", "photo")},
+                    "accuracy_per_group": {k: round(float(ok[v].mean()), 3) for k, v in ({} if split == "train" else groups(data, rows)).items()},
                     "confusion_matrix": cm.tolist()}
                 wrong += [[m, split, r["file"], t, p] for r, t, p in zip(rows, truth, pred) if t != p]
                 print(m, split, result[m][split]["accuracy"], flush=True)

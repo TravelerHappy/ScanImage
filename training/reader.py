@@ -1,4 +1,5 @@
-"""ตัวอ่านชื่อเอกสารของ ViT: transformer ขนาดเล็กที่ดูทีละบรรทัด เขียนเองทั้งหมด ไม่มี convolution"""
+"""ตัวอ่านบรรทัดของ ViT: transformer ขนาดเล็กที่ดูทีละบรรทัด เขียนเองทั้งหมด ไม่มี convolution
+ตอบสองเรื่อง: บรรทัดนี้เป็นชื่อเอกสารแบบไหน (out) และคำในบรรทัดนี้มักอยู่ในเอกสารประเภทใด (words)"""
 import torch
 from torch import nn
 
@@ -8,14 +9,15 @@ PATCH_H, PATCH_W = 16, 8
 
 
 class Reader(nn.Module):
-    def __init__(self, dim=128, depth=4, heads=4, classes=9):
+    def __init__(self, dim=128, depth=4, heads=4, classes=9, words=10):
         super().__init__()
         from vit import Block, grid_positions
-        self.config = dict(dim=dim, depth=depth, heads=heads, classes=classes)
+        self.config = dict(dim=dim, depth=depth, heads=heads, classes=classes, words=words)
         self.embed = nn.Sequential(nn.Linear(PATCH_H * PATCH_W, dim), nn.LayerNorm(dim))
         self.pos = nn.Parameter(grid_positions(LINE_H // PATCH_H, LINE_W // PATCH_W, dim))
         self.blocks = nn.ModuleList(Block(dim, heads, .05) for _ in range(depth))
         self.norm, self.out = nn.LayerNorm(dim), nn.Linear(dim, classes)
+        self.words = nn.Linear(dim, words) if words else None
         for m in self.modules():
             if isinstance(m, nn.Linear):
                 nn.init.trunc_normal_(m.weight, std=.02)

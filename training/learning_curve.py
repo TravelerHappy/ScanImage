@@ -1,6 +1,6 @@
 """วัดผลโมเดลที่เทรนด้วยภาพบางส่วน แล้วเขียน learning_curve.csv
 ใช้: python learning_curve.py <โฟลเดอร์ financial-documents> <ไฟล์ผลลัพธ์ .csv> 25=<โฟลเดอร์โมเดล> 50=<โฟลเดอร์โมเดล> 100=<โฟลเดอร์โมเดล>
-โมเดลแต่ละชุดมาจาก train_classic.py และ train_vit.py ที่ใส่ --share .25 หรือ --share .5"""
+โมเดลแต่ละชุดมาจาก train_classic.py และ train_vit.py ของรุ่นที่ 3 (คอมมิต 86857d0) ที่ใส่ --share .25 หรือ --share .5"""
 import csv
 import os
 import sys

@@ -36,11 +36,11 @@ def turned_lines(data, prep, split, step):
 
 def main(data, prep, out, epochs=6, batch=128):
     torch.manual_seed(0)
-    lines, val = turned_lines(data, prep, "train", 3), turned_lines(data, prep, "val", 1)
+    lines, val = turned_lines(data, prep, "train", 6), turned_lines(data, prep, "val", 2)
     found = lines.max((3, 4)) > 0
     x = torch.from_numpy(lines[found])
     y = torch.from_numpy(np.broadcast_to(SEEN[None, :, None], found.shape)[found].copy())
-    model = Reader(dim=96, depth=3, heads=3, classes=3)
+    model = Reader(dim=96, depth=3, heads=3, classes=3, words=0)
     opt = torch.optim.AdamW(model.parameters(), lr=1.5e-3, weight_decay=.05)
     steps = len(y) // batch
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda i: min(1, (i + 1) / 200) * .5 * (1 + math.cos(math.pi * i / epochs / steps)))

@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from starlette.concurrency import run_in_threadpool
 
-from predictor import CLASSES, load_models
+from predictor import CLASSES, ask_all, load_models
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 60_000_000  # กันรูปที่ไฟล์เล็กแต่ขยายแล้วกินหน่วยความจำมาก
@@ -67,14 +67,14 @@ def open_image(data: bytes) -> Image.Image:
 def classify(model, data: bytes) -> dict:
     image = open_image(data)
     start = time.perf_counter()
-    probabilities = model.predict(image)
+    probabilities, level = ask_all(models, model, image)
     elapsed = time.perf_counter() - start
     order = sorted(range(len(CLASSES)), key=lambda i: -probabilities[i])
     return {
         "model": model.id,
         "model_name": model.name,
         "milliseconds": max(1, round(elapsed * 1000)),
-        "low_confidence": bool(probabilities[order[0]] < model.threshold),
+        "level": level,
         "predictions": [{**CLASSES[i], "probability": float(probabilities[i])} for i in order],
     }
 
