@@ -1,6 +1,6 @@
 """หาเกณฑ์ความมั่นใจของแต่ละโมเดล จากชุด val เท่านั้น แล้วบันทึกลง thresholds.json
 
-เว็บบอกว่า "ไม่รู้จัก" เมื่อไม่มีโมเดลอื่นเห็นด้วยเลย หรือเมื่อมั่นใจต่ำกว่าเกณฑ์นี้
+เว็บบอกว่า "ไม่รู้จัก" เมื่อไม่มีโมเดลอื่นยืนยันคำตอบ (ดูกฎใน level ของ predictor.py) หรือเมื่อมั่นใจต่ำกว่าเกณฑ์นี้
 เกณฑ์คือค่าสูงสุดที่ทำให้ "ไม่รู้จัก" ขึ้นเพิ่มจากกรณีแรกไม่เกิน 1% ของภาพ เพราะถ้าเตือนบ่อยเกินไป ผู้ใช้จะไม่เชื่อเว็บ
 ใช้: python web/set_thresholds.py dataset/financial-documents
 """
@@ -29,9 +29,13 @@ def look(path):
     return [classifiers[name].answer(*prepared) for name in NAMES]
 
 
-def choose(mine, others):
+def levels(answers, name, threshold):
+    return np.array([level(dict(zip(NAMES, a)), name, threshold) for a in answers])
+
+
+def choose(answers, name):
     def shown(threshold):
-        return np.mean([level(a, o, threshold) == "unknown" for a, o in zip(mine, others)])
+        return np.mean(levels(answers, name, threshold) == "unknown")
 
     alone, best = shown(0), 0.0
     for threshold in np.arange(0.10, 1.0, 0.01):
@@ -49,12 +53,11 @@ if __name__ == "__main__":
         answers = np.array(list(pool.map(look, [data / r["file"] for r in rows], chunksize=10)))
     result = {}
     for i, name in enumerate(NAMES):
-        mine, others = answers[:, i], np.delete(answers, i, axis=1)
-        result[name] = choose(mine, others)
-        levels = np.array([level(a, o, result[name]) for a, o in zip(mine, others)])
-        ok = mine.argmax(1) == right
+        result[name] = choose(answers, name)
+        got = levels(answers, name, result[name])
+        ok = answers[:, i].argmax(1) == right
         print(f"{name}: ถูกทั้งหมด {ok.mean():.1%} | เกณฑ์ {result[name]:.2f}")
         for x in ("clear", "unsure", "unknown"):
-            m = levels == x
+            m = got == x
             print(f"  {x}: {m.mean():.1%} ของภาพ | ถูก {ok[m].mean():.1%} | ผิดคิดเป็น {(m & ~ok).mean():.1%} ของทั้งหมด")
     THRESHOLDS.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")

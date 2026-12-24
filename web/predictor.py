@@ -44,18 +44,28 @@ class Model:
 def ask_all(models, chosen, image):
     """ให้ทุกโมเดลที่พร้อมใช้ดูรูปเดียวกัน คืนคำตอบของโมเดลที่เลือก และระดับความแน่ใจ"""
     prepared = chosen.classifier.prepare(image)
-    answer = chosen.classifier.answer(*prepared)
-    others = [m.classifier.answer(*prepared) for m in models.values() if m.ready and m is not chosen]
-    return answer, level(answer, others, chosen.threshold)
+    answers = {name: m.classifier.answer(*prepared) for name, m in models.items() if m.ready}
+    return answers[chosen.id], level(answers, chosen.id, chosen.threshold)
 
 
-def level(answer, others, threshold):
-    """clear ทุกโมเดลตอบตรงกัน, unsure เห็นด้วยแค่บางตัว, unknown ไม่มีตัวไหนเห็นด้วยหรือมั่นใจต่ำกว่าเกณฑ์"""
-    top = max(range(len(answer)), key=lambda i: answer[i])
-    agree = sum(max(range(len(o)), key=lambda i: o[i]) == top for o in others)
-    if answer[top] < threshold or (len(others) > 0 and agree == 0):
+# SVM กับ Random Forest ใช้ HOG เหมือนกันจึงมักผิดเหมือนกัน ในชุด val ถ้าเห็นตรงกันแค่สองตัวนี้ จะถูกแค่ 26%
+# ถ้า ViT ตอบต่างออกไปและมั่นใจตั้งแต่ค่านี้ขึ้นไป จึงไม่นับว่ามีโมเดลอื่นยืนยันคำตอบ (เลือกค่าจากชุด val)
+SURE_VIT = 0.70
+
+
+def level(answers, chosen, threshold):
+    """answers คือ {ชื่อโมเดล: ความน่าจะเป็น}
+    clear ทุกโมเดลตอบตรงกัน, unsure เห็นด้วยแค่บางตัว, unknown ไม่มีตัวไหนยืนยันหรือมั่นใจต่ำกว่าเกณฑ์"""
+    tops = {name: max(range(len(a)), key=lambda i: a[i]) for name, a in answers.items()}
+    top, others = tops[chosen], [name for name in answers if name != chosen]
+    agree = [name for name in others if tops[name] == top]
+    if answers[chosen][top] < threshold or (others and not agree):
         return "unknown"
-    return "clear" if agree == len(others) else "unsure"
+    if len(agree) == len(others):
+        return "clear"
+    if "vit" in others and "vit" not in agree and max(answers["vit"]) >= SURE_VIT:
+        return "unknown"
+    return "unsure"
 
 
 def _loader(name):
