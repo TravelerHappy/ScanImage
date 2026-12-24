@@ -47,6 +47,16 @@ def split(letters, box):
     return split(letters, (x, y, w, cut_at)) + split(letters, (x, y + cut_at, w, h - cut_at))
 
 
+def reading_order(found):
+    """เรียงตัวใหญ่ก่อน แต่บรรทัดที่ขนาดใกล้กันเรียงจากบนลงล่าง ชื่อเอกสารที่ขึ้นสองบรรทัดจึงไม่สลับกัน"""
+    out = []
+    while found:
+        n = sum(f[0] >= .8 * found[0][0] for f in found)  # found เรียงจากใหญ่ไปเล็กมาแล้ว
+        out += sorted(found[:n], key=lambda f: f[1][1])
+        found = found[n:]
+    return [b for _, b in out]
+
+
 def find_lines(paper):
     """คืน (ภาพความเข้มของตัวหนังสือที่แก้เอียงแล้ว, [(x0, y0, x1, y1), ...], ตารางแปลงพิกัดจาก paper)"""
     h, w = paper.shape[:2]
@@ -69,27 +79,35 @@ def find_lines(paper):
             rows = letters[y:y + ch, x:x + cw].mean(1)
             body = (rows > .5 * np.sort(rows)[-max(1, ch // 3):].mean()).sum()  # ความสูงของตัวอักษร ไม่นับสระและวรรณยุกต์
             found.append((body * min(1, cw / 90), (max(0, x - 4), max(0, y - round(.3 * ch)), min(STRIP_W, x + cw + 4), min(len(gray), y + ch + round(.12 * ch)))))
-    found = [b for _, b in sorted(found, key=lambda f: -f[0])]
-    first = [b for b in found if b[1] < TOP_SHARE * STRIP_W][:FROM_TOP]
-    main = [b for b in found if b not in first and b[3] <= MAIN_SHARE * STRIP_W]
-    low = [b for b in found if b not in first and b[3] > MAIN_SHARE * STRIP_W]
-    return ink, (first + main + low)[:COUNT], move @ np.diag([k, k, 1.])
+    found.sort(key=lambda f: -f[0])
+    first = [f for f in found if f[1][1] < TOP_SHARE * STRIP_W][:FROM_TOP]
+    main = [f for f in found if f not in first and f[1][3] <= MAIN_SHARE * STRIP_W]
+    low = [f for f in found if f not in first and f[1][3] > MAIN_SHARE * STRIP_W]
+    return ink, (reading_order(first) + reading_order(main) + reading_order(low))[:COUNT], move @ np.diag([k, k, 1.])
 
 
-def cut(ink, box):
-    """ตัดหนึ่งบรรทัด ปรับให้สูง 32 พิกเซลและความเข้มเต็มช่วง ถ้ายาวเกินให้เก็บช่วงต้น"""
+def too_long(box):
+    """บรรทัดนี้ยาวเกินกว่าจะเห็นครบใน cut"""
+    return (box[2] - box[0]) * LINE_H / (box[3] - box[1]) > 1.1 * LINE_W
+
+
+def cut(ink, box, whole=False):
+    """ตัดหนึ่งบรรทัด ปรับให้สูง 32 พิกเซลและความเข้มเต็มช่วง ถ้ายาวเกินให้เก็บช่วงต้น หรือบีบให้เห็นทั้งบรรทัดถ้า whole"""
     x0, y0, x1, y1 = box
     a = ink[y0:y1, x0:x1]
-    a = cv2.resize(a, (max(1, round(a.shape[1] * LINE_H / a.shape[0])), LINE_H), interpolation=cv2.INTER_AREA if a.shape[0] > LINE_H else cv2.INTER_LINEAR)[:, :LINE_W]
+    a = cv2.resize(a, (LINE_W if whole else max(1, round(a.shape[1] * LINE_H / a.shape[0])), LINE_H), interpolation=cv2.INTER_AREA if a.shape[0] > LINE_H else cv2.INTER_LINEAR)[:, :LINE_W]
     out = np.zeros((LINE_H, LINE_W), np.uint8)
     out[:, :a.shape[1]] = np.clip(a * (255 / max(30, np.percentile(a, 98))), 0, 255)
     return out
 
 
 def text_lines(paper):
-    """คืนภาพขาวดำ (COUNT, 32, 160) บรรทัดที่หาไม่พบเป็นภาพดำ"""
+    """คืนภาพขาวดำ (COUNT, 32, 160) บรรทัดที่หาไม่พบเป็นภาพดำ
+    ถ้าใน 3 บรรทัดแรกมีบรรทัดยาว ช่องท้าย ๆ จะเป็นภาพทั้งบรรทัดแบบบีบ เพื่อให้เห็นชื่อที่สอง เช่น ใบส่งของ/ใบกำกับภาษี"""
     out = np.zeros((COUNT, LINE_H, LINE_W), np.uint8)
     ink, boxes, _ = find_lines(paper)
     for i, b in enumerate(boxes):
         out[i] = cut(ink, b)
+    for i, b in enumerate(b for b in boxes[:3] if too_long(b)):
+        out[COUNT - 1 - i] = cut(ink, b, whole=True)
     return out

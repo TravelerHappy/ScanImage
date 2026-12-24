@@ -27,7 +27,7 @@ from sklearn.svm import SVC
 from common import CLASSES
 from hog_features import HOG_CONFIG, TITLE_SCALE, SureBoost, SureSVM, join, line_hog, title_scores, word_scores
 
-WORD_LINES = {"svm_hog": 24000, "rf_hog": 200000, "lgbm_hog": 200000}  # จำนวนบรรทัดที่ตัวอ่านคำแต่ละตัวเรียน SVM ช้าลงเร็วมากเมื่อภาพเยอะ
+WORD_LINES = {"svm_hog": 30000, "rf_hog": 200000, "lgbm_hog": 200000}  # จำนวนบรรทัดที่ตัวอ่านคำแต่ละตัวเรียน SVM ช้าลงเร็วมากเมื่อภาพเยอะ
 
 
 def pca(n):

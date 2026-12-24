@@ -26,6 +26,23 @@ const NEW = {
 };
 const five = arg('round', '4') === '5', pre = five ? 'r5_' : '';
 const order = five ? ['other', 'invoice', 'other', 'tax_invoice', 'other', 'receipt', 'other', 'bank_statement', 'other', 'credit_card_statement'] : ['invoice', 'tax_invoice', 'invoice', 'tax_invoice', 'invoice', 'other', 'receipt', 'other', ...Object.keys(TITLES).slice(2)]; // look-alikes and unknown titles come up more often
+// Two titles may share a line or take one line each, so round 5 labels every line by the words on it:
+// [what its first words say, which of the ten types comes first on the whole line]. Empty when a title is cut in the middle.
+const plain = (s) => s.toUpperCase().replace(/\s/g, '');
+const KNOWN = [...Object.entries(R4.TITLES), ...Object.entries(R5.TITLES)].flatMap(([t, list]) => list.flatMap((names) => names.filter((s) => !s.includes('/')).map((s) => [plain(s), t])))
+  .concat(['ใบส่งของ', 'ใบส่งสินค้า', 'DELIVERY NOTE', 'DELIVERY ORDER'].map((s) => [plain(s), 'other'])).sort((a, b) => b[0].length - a[0].length);
+const say = (s) => (KNOWN.find(([k]) => plain(s).startsWith(k)) || [])[1];
+const labels = (text) => { const all = text.split('/').map(say), first = all[0]; return first ? [first, all.find((t) => t && t !== 'other') || 'other'] : ['', '']; };
+function visualLines(e) { // runs in the page
+  const out = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), q = document.createRange();
+  for (let n; (n = walk.nextNode());) for (let i = 0; i < n.length; i++) {
+    q.setStart(n, i); q.setEnd(n, i + 1); const b = q.getBoundingClientRect(), l = out[out.length - 1];
+    if (!b.width && !b.height) continue;
+    if (l && Math.abs((b.top + b.bottom) / 2 - (l.box[1] + l.box[3]) / 2) < 0.5 * (l.box[3] - l.box[1])) { l.text += n.data[i]; l.box = [Math.min(l.box[0], b.left), Math.min(l.box[1], b.top), Math.max(l.box[2], b.right), Math.max(l.box[3], b.bottom)]; }
+    else out.push({ text: n.data[i], box: [b.left, b.top, b.right, b.bottom] });
+  }
+  return out;
+}
 const face = (f) => ['Regular', 'Bold'].filter((w) => fs.existsSync(`${__dirname}/fonts/${f}-${w}.ttf`)).map((w) => `@font-face{font-family:${f};font-weight:${w === 'Bold' ? 700 : 400};src:url(data:font/ttf;base64,${fs.readFileSync(`${__dirname}/fonts/${f}-${w}.ttf`).toString('base64')})}`).join('');
 const css = [...L.FONTS, ...L.HAND, ...MONO].map(face).join('') + `*{box-sizing:border-box}body{margin:0;color:#222;line-height:1.5}.doc{overflow:hidden}.row{display:flex;justify-content:space-between;gap:14px}.g{color:#666}.s{font-size:.86em}table{width:100%;border-collapse:collapse}.box{border:1px solid #999;padding:12px 16px}`;
 (async () => {
@@ -36,6 +53,7 @@ const css = [...L.FONTS, ...L.HAND, ...MONO].map(face).join('') + `*{box-sizing:
   await Promise.all([1, 2, 3, 4].map(async () => {
     const page = await browser.newPage({ viewport: { width: 1200, height: 500 } });
     await page.setContent(`<style>${css}</style><div id="root"></div>`);
+    await page.evaluate(`window.visualLines = ${visualLines}`);
     await page.evaluate((fs_) => Promise.all(fs_.flatMap((f) => [document.fonts.load(`16px ${f}`, 'กA'), document.fonts.load(`700 16px ${f}`, 'กA')])), L.FONTS);
     while (next < n) {
       const i = next++, t = order[i % order.length], x = L.context(`${five ? 'r5' : ''}title/${i}`), [names, sub] = TITLES[t] || [], fresh = five || !names || x.r.chance(0.6);
@@ -46,12 +64,14 @@ const css = [...L.FONTS, ...L.HAND, ...MONO].map(face).join('') + `*{box-sizing:
       if (fresh) { const o = R4.setup(x); top = R4.head(x, o, who === x.co ? o.co : o.bank, R4.title(x, o, five ? R5.spaced(x, R5.TITLES[t]) : NEW[t]), extra); } else top = L.header(x, who, x.r.pick(names), sub, extra);
       const body = top + under;
       const html = `<div class="doc" style="width:${w}px;height:${Math.round(w * 0.35)}px;padding:50px ${x.padX}px;background:${x.paper}">${body}</div>`;
-      const { title, ...box } = await page.evaluate(([h, f, s]) => { const e = document.getElementById('root'); e.style.cssText = `font-family:${f};font-size:${s}px`; e.innerHTML = h; const b = e.firstElementChild.getBoundingClientRect(), q = document.createRange(); q.selectNodeContents(e.querySelector('[data-title]')); const v = q.getBoundingClientRect(); return { width: b.width, height: b.height, title: [v.x, v.y, v.right, v.bottom].map(Math.round) }; }, [html, x.font, x.fs]);
+      const { title, lines, ...box } = await page.evaluate(([h, f, s]) => { const e = document.getElementById('root'); e.style.cssText = `font-family:${f};font-size:${s}px`; e.innerHTML = h; const b = e.firstElementChild.getBoundingClientRect(), q = document.createRange(); q.selectNodeContents(e.querySelector('[data-title]')); const v = q.getBoundingClientRect(); return { width: b.width, height: b.height, title: [v.x, v.y, v.right, v.bottom].map(Math.round), lines: visualLines(e.querySelector('[data-title]')) }; }, [html, x.font, x.fs]);
       await page.screenshot({ path: path.join(out, t, `${pre}${String(i).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 90, clip: { x: 0, y: 0, ...box } });
-      where.push([`${t}/${pre}${String(i).padStart(5, '0')}.jpg`, t, ...title].join(','));
+      const file = `${t}/${pre}${String(i).padStart(5, '0')}.jpg`;
+      if (five) for (const l of lines) where.push([file, ...labels(l.text), ...l.box.map(Math.round)].join(','));
+      else where.push([file, t, t, ...title].join(','));
     }
   }));
   const list = path.join(out, 'titles.csv'), old = five && fs.existsSync(list) ? fs.readFileSync(list, 'utf8').trim().split('\n').slice(1).filter((l) => !l.includes('/r5_')) : [];
-  fs.writeFileSync(list, 'file,label,x0,y0,x1,y1\n' + [...old, ...where.sort()].join('\n') + '\n');
+  fs.writeFileSync(list, 'file,label,whole,x0,y0,x1,y1\n' + [...old, ...where.sort()].join('\n') + '\n');
   await browser.close();
 })();

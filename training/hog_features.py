@@ -22,10 +22,14 @@ def line_hog(line):
 
 
 def title_scores(reader, hogs, empty):
-    """hogs: (ภาพ, บรรทัด, HOG) คืนคะแนนสูงสุดของชื่อเอกสารแต่ละแบบในภาพนั้น บรรทัดว่าง (empty) ไม่นับ"""
+    """hogs: (ภาพ, บรรทัด, HOG) คืนคะแนนสูงสุดของชื่อเอกสารแต่ละแบบในภาพนั้น ต่อด้วยคะแนนของบรรทัดแรกที่เป็นชื่อเอกสาร
+    เพราะถ้ามีสองชื่อ ชื่อแรกคือคำตอบ บรรทัดว่าง (empty) ไม่นับ"""
     n, k, d = hogs.shape
     p = reader.predict_proba(hogs.reshape(n * k, d)).reshape(n, k, -1)[..., 1:]
-    return np.where(empty[..., None], 0, p).max(1).astype(np.float32)
+    p = np.where(empty[..., None], 0, p)
+    named = p.sum(2) > .5
+    first = p[np.arange(n), named.argmax(1)] * named.any(1)[:, None]
+    return np.hstack([p.max(1), first]).astype(np.float32)
 
 
 def word_scores(readers, hogs, empty):
