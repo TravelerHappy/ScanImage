@@ -15,14 +15,14 @@ THAI = ["สลิปโอนเงิน", "ใบเสร็จรับเ�
         "รายการเดินบัญชี", "ใบแจ้งยอดบัตรเครดิต", "สลิปเงินเดือน", "หนังสือรับรองหักภาษี ณ ที่จ่าย (50 ทวิ)"]
 ENGLISH = ["Transfer slip", "Receipt", "Invoice", "Tax invoice", "Passbook page", "Cheque",
            "Bank statement", "Credit card statement", "Payslip", "Withholding tax certificate"]
-FILES = {"vit": "vit.onnx", "svm_hog": "svm_hog.joblib", "rf_hog": "rf_hog.joblib"}
-NAMES = {"vit": "ViT ขนาดเล็ก", "svm_hog": "SVM + HOG", "rf_hog": "Random Forest + HOG"}
+FILES = {"vit": "vit.onnx", "svm_hog": "svm_hog.joblib", "rf_hog": "rf_hog.joblib", "lgbm_hog": "lgbm_hog.joblib"}
+NAMES = {"vit": "ViT ขนาดเล็ก", "svm_hog": "SVM + HOG", "rf_hog": "Random Forest + HOG", "lgbm_hog": "LightGBM + HOG"}
 
 
 def main(data, models, results=None):
     models = Path(models)
     scores = json.loads(Path(results).read_text())["models"] if results else {}
-    info = {"classes": [{"id": c, "th": t, "en": e} for c, t, e in zip(CLASSES, THAI, ENGLISH)],
+    info = {"classes": [{"id": c, "th": t, "en": e} for c, t, e in zip(CLASSES, THAI, ENGLISH)],  # มีแค่ 10 ประเภท ไม่รวม other,
             "orientation_file": "orient.onnx",
             "stored_size": STORED_SIZE, "vit_input_size": PAGE_SIZE,
             "models": {m: {"name": NAMES[m], "file": FILES[m],
@@ -30,7 +30,7 @@ def main(data, models, results=None):
                            "unseen_layout_accuracy": scores.get(m, {}).get("test_unseen_layout", {}).get("accuracy"),
                            "ms_per_image": scores.get(m, {}).get("ms_per_image_median")} for m in MODELS},
             "scores_note": "วัดจากภาพสังเคราะห์เท่านั้น ยังไม่เคยวัดกับเอกสารจริง",
-            "versions": {p: version(p) for p in ("numpy", "opencv-python-headless", "scikit-image", "scikit-learn", "onnxruntime", "joblib")}}
+            "versions": {p: version(p) for p in ("numpy", "opencv-python-headless", "scikit-image", "scikit-learn", "onnxruntime", "joblib", "lightgbm")}}
     (models / "models.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
     check = models / "check"
     check.mkdir(exist_ok=True)

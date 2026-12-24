@@ -1,4 +1,4 @@
-"""เตรียมภาพทั้งชุดครั้งเดียวแล้วเก็บไว้ ทั้ง 3 โมเดลจะได้เรียนจากภาพเดียวกัน
+"""เตรียมภาพทั้งชุดครั้งเดียวแล้วเก็บไว้ ทุกโมเดลจะได้เรียนจากภาพเดียวกัน
 ใช้: python prepare.py <โฟลเดอร์ financial-documents> <โฟลเดอร์เก็บผล>"""
 import sys
 from concurrent.futures import ProcessPoolExecutor

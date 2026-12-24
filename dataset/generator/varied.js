@@ -185,4 +185,4 @@ const withholding = (wht) => (x) => {
   return pageOf(x, body);
 };
 
-module.exports = { MONO, headBox: box, slip, receipt, invoice, statement, credit, payslip, passbook, cheque, withholding };
+module.exports = { scene, MONO, headBox: box, slip, receipt, invoice, statement, credit, payslip, passbook, cheque, withholding };

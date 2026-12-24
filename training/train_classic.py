@@ -1,7 +1,7 @@
-"""เทรน SVM + HOG และ Random Forest + HOG
-ใช้: python train_classic.py <โฟลเดอร์จาก prepare.py และ prepare_lines.py> <โฟลเดอร์เก็บโมเดล> [--models svm_hog rf_hog]
+"""เทรน SVM + HOG, Random Forest + HOG และ LightGBM + HOG
+ใช้: python train_classic.py <โฟลเดอร์จาก prepare.py และ prepare_lines.py> <โฟลเดอร์เก็บโมเดล> [--models svm_hog rf_hog lgbm_hog]
 
-แต่ละโมเดลมี 3 ส่วน ใช้วิธีเดียวกันทุกส่วน (SVM ล้วน หรือ Random Forest ล้วน)
+แต่ละโมเดลมี 3 ส่วน ใช้วิธีเดียวกันทุกส่วน (SVM ล้วน Random Forest ล้วน หรือ LightGBM ล้วน)
 1. ตัวอ่านชื่อเอกสาร เรียนจาก HOG ของบรรทัดบนหัวกระดาษที่รู้ตำแหน่งชื่อ
 2. ตัวอ่านคำในเนื้อหา เรียนว่าแต่ละบรรทัดมักอยู่ในเอกสารประเภทใด ช่วยเมื่อมองไม่เห็นชื่อเอกสาร
 3. ตัวจำแนกประเภท เรียนจาก HOG ของทั้งหน้า ต่อด้วยคะแนนจากส่วนที่ 1 และ 2
@@ -14,6 +14,7 @@ import joblib
 import numpy as np
 from joblib import Parallel, delayed
 from joblib.externals.loky import get_reusable_executor
+from lightgbm import LGBMClassifier
 from scipy.optimize import minimize_scalar
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.compose import make_column_transformer
@@ -23,9 +24,10 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.pipeline import make_pipeline, make_union
 from sklearn.svm import SVC
 
-from hog_features import HOG_CONFIG, TITLE_SCALE, SureSVM, join, line_hog, title_scores, word_scores
+from common import CLASSES
+from hog_features import HOG_CONFIG, TITLE_SCALE, SureBoost, SureSVM, join, line_hog, title_scores, word_scores
 
-WORD_LINES = {"svm_hog": 24000, "rf_hog": 200000}  # จำนวนบรรทัดที่ตัวอ่านคำแต่ละตัวเรียน SVM ช้าลงเร็วมากเมื่อภาพเยอะ
+WORD_LINES = {"svm_hog": 24000, "rf_hog": 200000, "lgbm_hog": 200000}  # จำนวนบรรทัดที่ตัวอ่านคำแต่ละตัวเรียน SVM ช้าลงเร็วมากเมื่อภาพเยอะ
 
 
 def pca(n):
@@ -34,6 +36,12 @@ def pca(n):
 
 def forest(trees, leaf):
     return RandomForestClassifier(trees, max_features="sqrt", min_samples_leaf=leaf, n_jobs=-1, random_state=0)
+
+
+def boost(trees, rate, leaves, least, **more):
+    """LightGBM ต้นไม้แต่ละต้นแก้ข้อผิดพลาดของต้นก่อนหน้า ต่างจาก Random Forest ที่ทุกต้นโหวตแยกกัน"""
+    options = dict(subsample=.7, subsample_freq=1, colsample_bytree=.5, reg_lambda=5, max_bin=127) | more
+    return LGBMClassifier(n_estimators=trees, learning_rate=rate, num_leaves=leaves, min_child_samples=least, n_jobs=4, random_state=0, verbose=-1, **options)
 
 
 def sure(model, cv):
@@ -51,18 +59,24 @@ def squeeze(width):
 def reader_model(name):
     if name == "svm_hog":
         return sure(make_pipeline(pca(80), SVC(C=10, gamma="scale")), 3)
+    if name == "lgbm_hog":
+        return make_pipeline(make_union(LinearDiscriminantAnalysis(), pca(60)), boost(200, .08, 15, 50))
     return make_pipeline(make_union(LinearDiscriminantAnalysis(), pca(60)), forest(150, 5))
 
 
 def words_model(name):
     if name == "svm_hog":
         return sure(make_pipeline(pca(80), SVC(C=2, gamma="scale", cache_size=2000)), 3)
+    if name == "lgbm_hog":
+        return make_pipeline(make_union(LinearDiscriminantAnalysis(), pca(60)), boost(200, .05, 31, 200))
     return make_pipeline(make_union(LinearDiscriminantAnalysis(), pca(60)), forest(100, 80))
 
 
 def page_model(name, width):
     if name == "svm_hog":
         return make_pipeline(pca(200), SVC(C=PAGE_C, gamma="scale", cache_size=1500, decision_function_shape="ovo"))
+    if name == "lgbm_hog":  # ใช้ HOG ตรง ๆ ดีกว่าย่อก่อน (เลือกจากชุด val)
+        return boost(1200, .1, 15, 200, colsample_bytree=.1, max_bin=63, extra_trees=True, reg_lambda=20)
     return make_pipeline(squeeze(width), forest(200, PAGE_LEAF))
 
 
@@ -70,8 +84,8 @@ PAGE_C, PAGE_LEAF = 2, 10  # เลือกจากชุด val ให้จ�
 
 
 def small(model):
-    """ปัดตัวเลขใน support vector เป็น 32 บิต ไฟล์เล็กลงครึ่งหนึ่ง คำตอบไม่เปลี่ยน และให้ Random Forest ทำงานคอร์เดียวตอนใช้งาน"""
-    if isinstance(model, RandomForestClassifier):
+    """ปัดตัวเลขใน support vector เป็น 32 บิต ไฟล์เล็กลงครึ่งหนึ่ง คำตอบไม่เปลี่ยน และให้ Random Forest กับ LightGBM ทำงานคอร์เดียวตอนใช้งาน"""
+    if isinstance(model, (RandomForestClassifier, LGBMClassifier)):
         model.n_jobs = 1
     elif isinstance(model, SVC):
         for k in ("support_vectors_", "_dual_coef_", "dual_coef_"):
@@ -122,7 +136,7 @@ def fit_words(name, hogs, empty, y):
     """แบ่งเอกสารเป็นสองครึ่ง ตัวอ่านคำของครึ่งหนึ่งให้คะแนนอีกครึ่งหนึ่ง คะแนนที่ตัวจำแนกได้เรียนจึงมาจากเอกสารที่ตัวอ่านไม่เคยเห็น
     hogs และ empty มีสองชุด คือภาพขนาดเดิมและภาพเล็กของเอกสารเดียวกัน"""
     t, g = time.time(), np.random.default_rng(0)
-    half, out, models = g.permutation(len(y)) % 2, [np.zeros((len(y), 20), np.float32) for _ in hogs], []
+    half, out, models = g.permutation(len(y)) % 2, [np.zeros((len(y), 2 * len(CLASSES)), np.float32) for _ in hogs], []
     for h in (0, 1):
         mine, other, each = np.flatnonzero(half == h), np.flatnonzero(half != h), WORD_LINES[name] // len(hogs)
         x, labels = np.empty((each * len(hogs), hogs[0].shape[-1]), np.float32), []
@@ -137,7 +151,7 @@ def fit_words(name, hogs, empty, y):
         del x
         for k in range(len(hogs)):
             out[k][other] = apply(word_scores, [models[-1]], hogs[k], empty[k], other)
-    print(f"{name} type from words alone {[round(float((v[:, :10].argmax(1) == y).mean()), 3) for v in out]} time {time.time() - t:.0f}s", flush=True)
+    print(f"{name} type from words alone {[round(float((v[:, :len(CLASSES)].argmax(1) == y).mean()), 3) for v in out]} time {time.time() - t:.0f}s", flush=True)
     return models, out
 
 
@@ -145,7 +159,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("data")
     ap.add_argument("out")
-    ap.add_argument("--models", nargs="+", default=["svm_hog", "rf_hog"])
+    ap.add_argument("--models", nargs="+", default=["svm_hog", "rf_hog", "lgbm_hog"])
     args = ap.parse_args()
     data, out = Path(args.data), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -177,15 +191,15 @@ def main():
             jobs = [(k, v, i) for k in range(2) for v in range(2) for i in range(0, len(vy), 250)]
             res = Parallel(-1)(delayed(lambda k, v, i: f(join(vpages[k][i:i + 250, v], vtext[k][i:i + 250], TITLE_SCALE)))(*j) for j in jobs)
             return np.concatenate(res).reshape(2, 2, len(vy), -1)
-        if name == "svm_hog":
-            model = SureSVM(model)
+        if name != "rf_hog":
+            model = SureSVM(model) if name == "svm_hog" else SureBoost(model)
             margins = parts(model.margins)
 
             def loss(heat):
                 model.heat = heat
                 p = np.stack([model.chance(m) for m in margins.reshape(-1, *margins.shape[2:])]).reshape(margins.shape).mean(1)
                 return -np.log(p[:, range(len(vy)), vy] + 1e-12).mean()
-            model.heat = float(minimize_scalar(loss, bounds=(.01, 2), method="bounded").x)
+            model.heat = float(minimize_scalar(loss, bounds=(.01, 2 if name == "svm_hog" else 10), method="bounded").x)
         ok = (parts(model.predict_proba).sum(1).argmax(-1) == vy).mean(1)  # เฉลี่ยภาพกระดาษกับภาพเต็ม
         joblib.dump({"model": model, "reader": reader, "words": words, "hog": HOG_CONFIG, "title_scale": TITLE_SCALE, "val": float(ok.mean())}, out / f"{name}.joblib", compress=("xz", 3))
         print(f"{name} images {len(ty)} val {ok[0]:.4f} small images {ok[1]:.4f} time {time.time() - t:.0f}s size {(out / f'{name}.joblib').stat().st_size / 1e6:.0f} MB", flush=True)

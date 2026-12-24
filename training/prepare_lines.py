@@ -1,6 +1,6 @@
 """เตรียมบรรทัดตัวหนังสือพร้อมคำตอบ ไว้ฝึกให้โมเดลอ่านชื่อเอกสาร
 ใช้: python prepare_lines.py <โฟลเดอร์จาก titles.js> <โฟลเดอร์ financial-documents> <โฟลเดอร์เก็บผล>
-คำตอบ 0 คือไม่ใช่ชื่อเอกสาร (ชื่อบริษัท ที่อยู่ ตัวเลข) หรือเป็นชื่อของเอกสารที่อยู่นอก 10 ประเภท คำตอบ 1 ขึ้นไปคือประเภทเอกสารตาม TITLES"""
+คำตอบ 0 คือไม่ใช่ชื่อเอกสาร (ชื่อบริษัท ที่อยู่ ตัวเลข) คำตอบ 1 ขึ้นไปคือประเภทเอกสารตาม TITLES โดย other คือชื่อของเอกสารที่อยู่นอก 10 ประเภท"""
 import csv
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -14,7 +14,7 @@ from lines import cut, find_lines
 from paper import straighten
 from pipeline import shrink
 
-TITLES = ["invoice", "tax_invoice", "bank_statement", "credit_card_statement", "payslip", "receipt", "transfer_slip", "withholding_tax"]
+TITLES = ["invoice", "tax_invoice", "bank_statement", "credit_card_statement", "payslip", "receipt", "transfer_slip", "withholding_tax", "other"]
 
 
 def titled(job):

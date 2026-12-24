@@ -15,6 +15,7 @@ from torch.nn import functional as F
 
 from augment import augment
 from common import CLASSES
+from reader import widen
 from vit import ViT
 
 PAPER_SHARE = .65  # สัดส่วนภาพที่ใช้แบบหากระดาษแล้ว ที่เหลือใช้ภาพเต็มที่ติดพื้นหลัง
@@ -89,7 +90,7 @@ def main():
     model.reader.load_state_dict(torch.load(out / "reader.pt", weights_only=True)["state"])
     if args.start:
         old = torch.load(args.start, weights_only=True)["state"]
-        model.load_state_dict({k: v for k, v in old.items() if not k.startswith("reader.")}, strict=False)
+        model.load_state_dict(widen({k: v for k, v in old.items() if not k.startswith("reader.")}, model.state_dict()))
     model = model.to(device)
     print(f"parameters {sum(p.numel() for p in model.parameters()):,}  device {device}  images {len(chosen)}", flush=True)
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args.lr, weight_decay=.05)

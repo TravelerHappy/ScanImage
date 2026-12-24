@@ -1,9 +1,10 @@
 // Header strips only, for teaching the models to read document titles.
 // Every type shares the same header styles, so the wording of the title is the only clue.
-// usage: node titles.js <outDir> [--n 30000]
+// usage: node titles.js <outDir> [--n 30000] [--round 5]
+// --round 5 adds the titles in round5.js (files start with r5_). Run both into the same folder: titles.csv then lists every file.
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
-const L = require('./lib'), { MONO, headBox } = require('./varied'), R4 = require('./round4');
+const L = require('./lib'), { MONO, headBox } = require('./varied'), R4 = require('./round4'), R5 = require('./round5');
 const TITLES = {
   invoice: [['ใบแจ้งหนี้', 'ใบแจ้งหนี้', 'ใบแจ้งหนี้ / ใบวางบิล', 'ใบแจ้งหนี้ / ใบส่งของ', 'INVOICE'], 'INVOICE'],
   tax_invoice: [['ใบกำกับภาษี', 'ใบกำกับภาษี', 'ใบกำกับภาษีเต็มรูป', 'ใบกำกับภาษี / ใบส่งของ', 'TAX INVOICE'], 'TAX INVOICE'],
@@ -23,7 +24,8 @@ const NEW = {
     'สัญญาเช่า|RENTAL AGREEMENT', 'สัญญาจ้างงาน|EMPLOYMENT CONTRACT', 'ใบสมัครงาน|APPLICATION FORM', 'ประกาศ|ANNOUNCEMENT', 'รายงานประจำปี|ANNUAL REPORT', 'ใบรับประกัน|WARRANTY CARD', 'ใบเบิกเงิน|PAYMENT REQUEST', 'ใบสำคัญจ่าย|PAYMENT VOUCHER', 'ใบลาพักร้อน|LEAVE FORM',
     'หนังสือรับรอง|CERTIFICATE', 'ใบนัดหมาย|APPOINTMENT', 'รายการสินค้า|PRICE LIST', 'บัตรประจำตัว|IDENTITY CARD', 'ใบปลิว|LEAFLET', 'ตารางเรียน|TIMETABLE', 'ใบขนสินค้า|CUSTOMS FORM', 'กรมธรรม์ประกันภัย|INSURANCE POLICY', 'คำขอเปิดบัญชี|ACCOUNT OPENING FORM', 'แบบฟอร์มลงทะเบียน|REGISTRATION FORM', 'ใบตรวจรับงาน|INSPECTION REPORT'].map((s) => s.split('|')),
 };
-const order = ['invoice', 'tax_invoice', 'invoice', 'tax_invoice', 'invoice', 'other', 'receipt', 'other', ...Object.keys(TITLES).slice(2)]; // look-alikes and unknown titles come up more often
+const five = arg('round', '4') === '5', pre = five ? 'r5_' : '';
+const order = five ? ['other', 'invoice', 'other', 'tax_invoice', 'other', 'receipt', 'other', 'bank_statement', 'other', 'credit_card_statement'] : ['invoice', 'tax_invoice', 'invoice', 'tax_invoice', 'invoice', 'other', 'receipt', 'other', ...Object.keys(TITLES).slice(2)]; // look-alikes and unknown titles come up more often
 const face = (f) => ['Regular', 'Bold'].filter((w) => fs.existsSync(`${__dirname}/fonts/${f}-${w}.ttf`)).map((w) => `@font-face{font-family:${f};font-weight:${w === 'Bold' ? 700 : 400};src:url(data:font/ttf;base64,${fs.readFileSync(`${__dirname}/fonts/${f}-${w}.ttf`).toString('base64')})}`).join('');
 const css = [...L.FONTS, ...L.HAND, ...MONO].map(face).join('') + `*{box-sizing:border-box}body{margin:0;color:#222;line-height:1.5}.doc{overflow:hidden}.row{display:flex;justify-content:space-between;gap:14px}.g{color:#666}.s{font-size:.86em}table{width:100%;border-collapse:collapse}.box{border:1px solid #999;padding:12px 16px}`;
 (async () => {
@@ -36,19 +38,20 @@ const css = [...L.FONTS, ...L.HAND, ...MONO].map(face).join('') + `*{box-sizing:
     await page.setContent(`<style>${css}</style><div id="root"></div>`);
     await page.evaluate((fs_) => Promise.all(fs_.flatMap((f) => [document.fonts.load(`16px ${f}`, 'กA'), document.fonts.load(`700 16px ${f}`, 'กA')])), L.FONTS);
     while (next < n) {
-      const i = next++, t = order[i % order.length], x = L.context(`title/${i}`), [names, sub] = TITLES[t] || [], fresh = !names || x.r.chance(0.6);
+      const i = next++, t = order[i % order.length], x = L.context(`${five ? 'r5' : ''}title/${i}`), [names, sub] = TITLES[t] || [], fresh = five || !names || x.r.chance(0.6);
       const w = x.r.int(800, 1050), who = x.r.chance(0.6) ? x.co : x.bank;
       const extra = `${x.addr()}<br>${x.r.chance(0.7) ? 'เลขประจำตัวผู้เสียภาษี ' + x.tax() : 'โทร ' + x.phone()}`;
       const under = `<div style="height:${x.r.int(8, 34)}px"></div>` + headBox(x, `${x.co2}<br>${x.addr()}<br>วันที่ ${x.date()}`);
       let top;
-      if (fresh) { const o = R4.setup(x); top = R4.head(x, o, who === x.co ? o.co : o.bank, R4.title(x, o, NEW[t]), extra); } else top = L.header(x, who, x.r.pick(names), sub, extra);
+      if (fresh) { const o = R4.setup(x); top = R4.head(x, o, who === x.co ? o.co : o.bank, R4.title(x, o, five ? R5.spaced(x, R5.TITLES[t]) : NEW[t]), extra); } else top = L.header(x, who, x.r.pick(names), sub, extra);
       const body = top + under;
       const html = `<div class="doc" style="width:${w}px;height:${Math.round(w * 0.35)}px;padding:50px ${x.padX}px;background:${x.paper}">${body}</div>`;
       const { title, ...box } = await page.evaluate(([h, f, s]) => { const e = document.getElementById('root'); e.style.cssText = `font-family:${f};font-size:${s}px`; e.innerHTML = h; const b = e.firstElementChild.getBoundingClientRect(), q = document.createRange(); q.selectNodeContents(e.querySelector('[data-title]')); const v = q.getBoundingClientRect(); return { width: b.width, height: b.height, title: [v.x, v.y, v.right, v.bottom].map(Math.round) }; }, [html, x.font, x.fs]);
-      await page.screenshot({ path: path.join(out, t, `${String(i).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 90, clip: { x: 0, y: 0, ...box } });
-      where.push([`${t}/${String(i).padStart(5, '0')}.jpg`, t, ...title].join(','));
+      await page.screenshot({ path: path.join(out, t, `${pre}${String(i).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 90, clip: { x: 0, y: 0, ...box } });
+      where.push([`${t}/${pre}${String(i).padStart(5, '0')}.jpg`, t, ...title].join(','));
     }
   }));
-  fs.writeFileSync(path.join(out, 'titles.csv'), 'file,label,x0,y0,x1,y1\n' + where.sort().join('\n') + '\n');
+  const list = path.join(out, 'titles.csv'), old = five && fs.existsSync(list) ? fs.readFileSync(list, 'utf8').trim().split('\n').slice(1).filter((l) => !l.includes('/r5_')) : [];
+  fs.writeFileSync(list, 'file,label,x0,y0,x1,y1\n' + [...old, ...where.sort()].join('\n') + '\n');
   await browser.close();
 })();

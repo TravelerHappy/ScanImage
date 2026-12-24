@@ -12,7 +12,7 @@ from hog_features import features, join, line_hog, title_scores, word_scores
 from orient import Upright
 from pipeline import PAGE_SIZE, STORED_SIZE, clean, page  # noqa: F401
 
-MODELS = ("vit", "svm_hog", "rf_hog")
+MODELS = ("vit", "svm_hog", "rf_hog", "lgbm_hog")
 
 
 def to_bgr(pil_image):
@@ -43,7 +43,7 @@ class Classifier:
         return e / e.sum()
 
     def prepare(self, pil_image):
-        """หากระดาษ หมุนให้ตั้งตรง และตัดบรรทัดตัวหนังสือ ใช้เหมือนกันทั้ง 3 โมเดล"""
+        """หากระดาษ หมุนให้ตั้งตรง และตัดบรรทัดตัวหนังสือ ใช้เหมือนกันทุกโมเดล"""
         return clean(to_bgr(pil_image), self.upright)
 
     def answer(self, full, paper, lines):
@@ -57,7 +57,7 @@ class Classifier:
         return self.model.predict_proba(join(hogs, np.repeat(text, len(views), 0), self.scale)).mean(0)
 
     def predict_proba(self, pil_image):
-        """คืนค่าความน่าจะเป็น 10 ตัว เรียงตาม CLASSES"""
+        """คืนค่าความน่าจะเป็น 11 ตัว เรียงตาม CLASSES ตัวสุดท้ายคือ "เอกสารอื่น""""
         return self.answer(*self.prepare(pil_image))
 
     def predict(self, pil_image):
