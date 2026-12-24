@@ -1,4 +1,5 @@
-// Step 1: draw clean documents. usage: node render.js <outDir> [--train N] [--other N] [--types a,b]
+// Step 1: draw clean documents. usage: node render.js <outDir> [--train N] [--other N] [--types a,b] [--round 4]
+// Without --round it draws the round 3 set. With --round 4 it draws the additional layouts, watermarks and stamps in round4.js.
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
 const types = require('./types'), { context, FONTS, HAND } = require('./lib'), { MONO } = require('./varied');
@@ -6,8 +7,14 @@ const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ?
 const out = process.argv[2], nTrain = +arg('train', 1200), nOther = +arg('other', 100);
 const names = arg('types', Object.keys(types).join(',')).split(',');
 
+const R4 = arg('round', '3') === '4' ? require('./round4') : null;
 const jobs = [];
 for (const t of names) for (const [split, n] of [['train', nTrain], ['val', nOther], ['test', nOther], ['test_unseen_layout', nOther]]) {
+  if (R4) {
+    const k = R4.LAYOUTS[t].train.length;
+    for (let i = 0; i < n; i++) jobs.push({ t, split, i, layout: split === 'test_unseen_layout' ? 'U4' : `R4${i % k}` });
+    continue;
+  }
   const k = types[t].layouts.length;
   // 7 of every 10 images use the randomly composed layout (V); the rest use the fixed ones. The last fixed layout is only for testing.
   for (let i = 0; i < n; i++) jobs.push({ t, split, i, layout: split === 'test_unseen_layout' ? k - 1 : i % 10 < 7 ? 'V' : i % (k - 1) });
@@ -25,10 +32,14 @@ const css = [...FONTS, ...HAND, ...MONO].map(face).join('') + `*{box-sizing:bord
     await page.evaluate((fs_) => Promise.all(fs_.flatMap((f) => [document.fonts.load(`16px ${f}`, 'กA'), document.fonts.load(`700 16px ${f}`, 'กA')])), [...FONTS, ...HAND, ...MONO]);
     while (next < jobs.length) {
       const j = jobs[next++];
-      const x = context(`${j.t}/${j.split}/${j.i}`);
-      const html = (j.layout === 'V' ? types[j.t].varied : types[j.t].layouts[j.layout])(x);
+      const x = context(`${R4 ? 'r4/' : ''}${j.t}/${j.split}/${j.i}`);
+      let html;
+      if (R4) {
+        const unseen = j.layout === 'U4', set = R4.LAYOUTS[j.t];
+        html = R4.withOverlay(x, (unseen ? set.unseen : set.train[+j.layout.slice(2)])(x), unseen);
+      } else html = (j.layout === 'V' ? types[j.t].varied : types[j.t].layouts[j.layout])(x);
       const box = await page.evaluate(([h, f, s]) => { const e = document.getElementById('root'); e.style.cssText = `font-family:${f};font-size:${s}px`; e.innerHTML = h; const b = e.firstElementChild.getBoundingClientRect(); return { width: b.width, height: Math.min(b.height, 2000) }; }, [html, x.font, x.fs]);
-      await page.screenshot({ path: path.join(out, j.split, j.t, `${String(j.i).padStart(4, '0')}_L${j.layout}.jpg`), type: 'jpeg', quality: 92, clip: { x: 0, y: 0, ...box }, fullPage: true });
+      await page.screenshot({ path: path.join(out, j.split, j.t, `${R4 ? 'r4_' : ''}${String(j.i).padStart(4, '0')}_L${j.layout}.jpg`), type: 'jpeg', quality: 92, clip: { x: 0, y: 0, ...box }, fullPage: true });
       if (next % 1000 === 0) console.log(next, '/', jobs.length);
     }
   };

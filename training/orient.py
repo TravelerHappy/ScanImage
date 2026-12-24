@@ -36,8 +36,10 @@ class Upright:
         self.model = onnxruntime.InferenceSession(str(Path(folder) / "orient.onnx"), opts, providers=["CPUExecutionProvider"])
 
     def turns(self, paper):
+        """คืน (ต้องหมุนกี่ครั้ง, บรรทัดตัวหนังสือของภาพหลังหมุน)"""
         lines = np.stack([text_lines(turn(paper, a)) for a in range(4)])
         z = self.model.run(None, {"lines": lines.reshape(-1, *lines.shape[2:]).astype(np.float32) / 255})[0]
         z = z - z.max(1, keepdims=True)
         logp = z - np.log(np.exp(z).sum(1, keepdims=True))
-        return int(decide(scores(logp.reshape(1, 4, -1, 3), lines.max((2, 3))[None] > 0))[0])
+        k = int(decide(scores(logp.reshape(1, 4, -1, 3), lines.max((2, 3))[None] > 0))[0])
+        return k, lines[k]

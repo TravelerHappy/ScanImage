@@ -16,37 +16,57 @@ from paper import straighten
 from pipeline import page, shrink
 
 
-def one(job, data, train):
+SMALL = (560, 800)  # ด้านยาวของภาพเล็ก (พิกเซล) เหมือนภาพที่ถูกย่อตอนส่งผ่านแชท
+
+
+def smaller(img, seed):
+    """ย่อภาพ เติมจุดรบกวน แล้วบีบอัดซ้ำ ให้เหมือนภาพความละเอียดต่ำ"""
+    g = np.random.default_rng((2, seed))
+    k = min(1, g.uniform(*SMALL) / max(img.shape[:2]))
+    img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    img = np.clip(img + g.normal(0, g.uniform(0, 7), img.shape), 0, 255).astype(np.uint8)
+    return cv2.imdecode(cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, int(g.integers(55, 93))])[1], 1)
+
+
+def one(job, data, train, small):
     i, file = job
     cv2.setNumThreads(1)
-    full = shrink(cv2.imread(str(Path(data) / file)))
+    img = cv2.imread(str(Path(data) / file))
+    full = shrink(smaller(img, i) if small else img)
     paper = straighten(full)
     big, wide = (letterbox(v, HOG_CONFIG["size"]) for v in (paper, full))
-    if train:  # ภาพเดิม ภาพกระดาษที่สุ่มปรับ และภาพเต็มที่สุ่มปรับ
-        views = [big, augment(big, (0, i)), augment(wide, (1, i))]
-    else:
+    if not train:
         views = [big, wide]
+    elif small:
+        views = [big]
+    else:  # ภาพเดิม ภาพกระดาษที่สุ่มปรับ และภาพเต็มที่สุ่มปรับ
+        views = [big, augment(big, (0, i)), augment(wide, (1, i))]
     hogs = [features(v, **HOG_CONFIG) for v in views]
     return page(full), page(paper), text_lines(paper), np.stack(hogs)
 
 
 def main(data, out):
+    """ทุกภาพถูกเตรียมสองครั้ง คือขนาดเดิม และแบบภาพเล็ก (ชื่อไฟล์มี small)"""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     for split in ("val", "train"):
         rows = read_rows(data, split)
-        arrays = {}
-        with ProcessPoolExecutor() as pool:
-            job = partial(one, data=data, train=split == "train")
-            for i, res in enumerate(pool.map(job, enumerate(r["file"] for r in rows), chunksize=32)):
-                for name, a in zip(("full", "paper", "lines", "hog"), res):
-                    if i == 0:
-                        arrays[name] = np.lib.format.open_memmap(out / f"{split}_{name}.npy", "w+", a.dtype, (len(rows), *a.shape))
-                    arrays[name][i] = a
-        for a in arrays.values():
-            a.flush()
+        for size in ("", "small_"):
+            if (out / f"{split}_{size}done").exists():
+                continue
+            arrays = {}
+            with ProcessPoolExecutor() as pool:
+                job = partial(one, data=data, train=split == "train", small=bool(size))
+                for i, res in enumerate(pool.map(job, enumerate(r["file"] for r in rows), chunksize=32)):
+                    for name, a in zip(("full", "paper", "lines", "hog"), res):
+                        if i == 0:
+                            arrays[name] = np.lib.format.open_memmap(out / f"{split}_{size}{name}.npy", "w+", a.dtype, (len(rows), *a.shape))
+                        arrays[name][i] = a
+            for a in arrays.values():
+                a.flush()
+            (out / f"{split}_{size}done").touch()
+            print(split, size, len(rows), flush=True)
         np.save(out / f"{split}_y.npy", np.array([CLASSES.index(r["label"]) for r in rows]))
-        print(split, len(rows), flush=True)
 
 
 if __name__ == "__main__":

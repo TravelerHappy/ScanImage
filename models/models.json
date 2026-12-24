@@ -52,29 +52,29 @@
   }
  ],
  "orientation_file": "orient.onnx",
- "stored_size": 768,
+ "stored_size": 1600,
  "vit_input_size": 224,
  "models": {
   "vit": {
    "name": "ViT ขนาดเล็ก",
    "file": "vit.onnx",
-   "test_accuracy": 0.932,
-   "unseen_layout_accuracy": 0.857,
-   "ms_per_image": 167.5
+   "test_accuracy": 0.905,
+   "unseen_layout_accuracy": 0.8665,
+   "ms_per_image": 209.4
   },
   "svm_hog": {
    "name": "SVM + HOG",
    "file": "svm_hog.joblib",
-   "test_accuracy": 0.885,
-   "unseen_layout_accuracy": 0.674,
-   "ms_per_image": 165.8
+   "test_accuracy": 0.852,
+   "unseen_layout_accuracy": 0.7365,
+   "ms_per_image": 299.7
   },
   "rf_hog": {
    "name": "Random Forest + HOG",
    "file": "rf_hog.joblib",
-   "test_accuracy": 0.836,
-   "unseen_layout_accuracy": 0.592,
-   "ms_per_image": 158.9
+   "test_accuracy": 0.796,
+   "unseen_layout_accuracy": 0.7115,
+   "ms_per_image": 225.8
   }
  },
  "scores_note": "วัดจากภาพสังเคราะห์เท่านั้น ยังไม่เคยวัดกับเอกสารจริง",

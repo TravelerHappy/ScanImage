@@ -7,7 +7,7 @@ from common import letterbox
 from orient import turn
 from paper import straighten
 
-STORED_SIZE = 768  # ภาพในชุดเทรนถูกย่อด้านยาวเหลือ 768 พิกเซลก่อนเสมอ
+STORED_SIZE = 1600  # ภาพใหญ่กว่านี้ถูกย่อก่อน ใหญ่พอให้อ่านชื่อเอกสารในภาพถ่ายได้
 PAGE_SIZE = 224
 
 
@@ -24,9 +24,9 @@ def page(img):
 
 
 def clean(img, upright):
-    """คืน (ภาพเต็ม, ภาพเฉพาะกระดาษ) ที่ตั้งตรงแล้ว ถ้าหากระดาษไม่เจอ ทั้งสองภาพจะเป็นภาพเดียวกัน"""
+    """คืน (ภาพเต็ม, ภาพเฉพาะกระดาษ, บรรทัดตัวหนังสือ) ที่ตั้งตรงแล้ว ถ้าหากระดาษไม่เจอ ทั้งสองภาพจะเป็นภาพเดียวกัน"""
     img = shrink(img)
     paper = straighten(img)
-    k = upright.turns(paper)
+    k, lines = upright.turns(paper)
     full = turn(img, k)
-    return full, (full if paper is img else turn(paper, k))
+    return full, (full if paper is img else turn(paper, k)), lines

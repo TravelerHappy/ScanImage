@@ -7,8 +7,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-SIZE = 768  # longest side of the final image
-
 
 def smooth(g, n, h, w, lo, hi):
     """a soft random field: n control points per side, stretched to h x w"""
@@ -102,9 +100,11 @@ def redact(g, img):
     return img
 
 
-def photo(g, doc):
-    if max(doc.shape[:2]) > 1400:
-        k = 1400 / max(doc.shape[:2])
+def photo(g, doc, size=1000):
+    """size: longest side of the photo in pixels, 1000 being the scale every measure below was chosen at"""
+    z = size / 1000
+    if max(doc.shape[:2]) > 1400 * z:
+        k = 1400 * z / max(doc.shape[:2])
         doc = cv2.resize(doc, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
     if g.random() < .3:  # faded print
         doc = (255 - (255 - doc.astype(np.float32)) * g.uniform(.45, .9)).astype(np.uint8)
@@ -113,8 +113,9 @@ def photo(g, doc):
     else:
         mask0 = np.full(doc.shape[:2], 255, np.uint8)
     aspect = g.choice([3 / 4, 3 / 4, 2 / 3, 1, 4 / 3, 9 / 16])
-    H, W = (1000, int(1000 * aspect)) if aspect <= 1 else (int(1000 / aspect), 1000)
-    canvas = background(g, H, W)
+    h, w = (1000, int(1000 * aspect)) if aspect <= 1 else (int(1000 / aspect), 1000)
+    H, W = round(h * z), round(w * z)
+    canvas = cv2.resize(background(g, h, w), (W, H), interpolation=cv2.INTER_LINEAR)
     h, w = doc.shape[:2]
     fit = min(W / w, H / h)
     # from a small sheet on a table to a close-up that runs out of the frame
@@ -127,8 +128,8 @@ def photo(g, doc):
     M = cv2.getPerspectiveTransform(np.float32([[0, 0], [w, 0], [w, h], [0, h]]), np.float32(pts))
     warped = cv2.warpPerspective(doc, M, (W, H), flags=cv2.INTER_AREA)
     mask = cv2.warpPerspective(mask0, M, (W, H))
-    off = int(g.integers(3, 14))
-    shadow = cv2.GaussianBlur(np.roll(mask, (off, off), (0, 1)), (0, 0), 8).astype(np.float32)[..., None] / 255
+    off = round(int(g.integers(3, 14)) * z)
+    shadow = cv2.GaussianBlur(np.roll(mask, (off, off), (0, 1)), (0, 0), 8 * z).astype(np.float32)[..., None] / 255
     canvas = (canvas * (1 - .45 * shadow)).astype(np.uint8)
     m = mask[..., None].astype(np.float32) / 255
     img = (warped * m + canvas * (1 - m)).astype(np.float32)
@@ -138,7 +139,7 @@ def photo(g, doc):
             p = (int([0, W, g.integers(0, W)][side]), int(H if side == 2 else g.integers(H // 3, H)))
             lay = np.zeros((H, W), np.uint8)
             cv2.ellipse(lay, p, (int(W * g.uniform(.04, .1)), int(W * g.uniform(.1, .2))), float([90, 90, 0][side] + g.normal(0, 25)), 0, 360, 255, -1)
-            lay = cv2.GaussianBlur(lay, (0, 0), 3).astype(np.float32)[..., None] / 255
+            lay = cv2.GaussianBlur(lay, (0, 0), 3 * z).astype(np.float32)[..., None] / 255
             img = img * (1 - lay) + np.float32([110, 145, 195]) * g.uniform(.45, 1.15) * lay
     # uneven light, dim rooms and a colour cast
     light = smooth(g, 3, H, W, .62, 1.12) * (g.uniform(.45, .8) if g.random() < .2 else 1)
@@ -169,14 +170,30 @@ def screen(g, doc):
     return doc.copy()
 
 
+def partial(g, doc):
+    """only part of the page in view, often without its title; done to every type alike"""
+    h, w = doc.shape[:2]
+    if g.random() < .5:
+        return doc[int(h * g.uniform(.12, .35)):].copy()
+    kh, kw = g.uniform(.5, .85), g.uniform(.75, 1)
+    y, x = int(h * g.uniform(0, 1 - kh)), int(w * g.uniform(0, 1 - kw))
+    return doc[y:y + int(h * kh), x:x + int(w * kw)].copy()
+
+
 def one(job):
     src, dst = job
-    g = np.random.default_rng(zlib.crc32("/".join(Path(src).parts[-3:]).encode()))
+    seed = zlib.crc32("/".join(Path(src).parts[-3:]).encode())
+    g, own = np.random.default_rng(seed), np.random.default_rng((seed, 1))
     doc = cv2.imread(src)
+    if Path(src).name.startswith("r4_") and g.random() < .15:
+        doc = partial(g, doc)
+    # what people send runs from a small saved picture to a sharp phone photo
+    size = round(own.uniform(640, 1000) if own.random() < .25 else own.uniform(1000, 1600))
     kind = str(g.choice(["screen", "scan", "photo"], p=[.3, .15, .55]))
-    img = {"screen": lambda: screen(g, doc), "scan": lambda: scan(g, doc), "photo": lambda: photo(g, doc)}[kind]()
-    k = SIZE / max(img.shape[:2])
-    img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    img = {"screen": lambda: screen(g, doc), "scan": lambda: scan(g, doc), "photo": lambda: photo(g, doc, size)}[kind]()
+    k = size / max(img.shape[:2])
+    if k < 1:
+        img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
     if g.random() < .35:
         img = redact(g, img)
     if kind != "screen":

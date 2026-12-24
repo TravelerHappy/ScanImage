@@ -8,8 +8,7 @@ import cv2
 import numpy as np
 
 from common import CLASSES
-from hog_features import features, join, line_hog, title_scores
-from lines import text_lines
+from hog_features import features, join, line_hog, title_scores, word_scores
 from orient import Upright
 from pipeline import PAGE_SIZE, STORED_SIZE, clean, page  # noqa: F401
 
@@ -33,7 +32,7 @@ class Classifier:
         elif name in MODELS:
             import joblib
             c = joblib.load(Path(folder) / f"{name}.joblib")
-            self.model, self.reader, self.hog, self.scale = c["model"], c["reader"], c["hog"], c["title_scale"]
+            self.model, self.reader, self.words, self.hog, self.scale = c["model"], c["reader"], c["words"], c["hog"], c["title_scale"]
         else:
             raise ValueError(f"ไม่รู้จักโมเดล {name}")
 
@@ -45,17 +44,17 @@ class Classifier:
 
     def prepare(self, pil_image):
         """หากระดาษ หมุนให้ตั้งตรง และตัดบรรทัดตัวหนังสือ ใช้เหมือนกันทั้ง 3 โมเดล"""
-        full, paper = clean(to_bgr(pil_image), self.upright)
-        return full, paper, text_lines(paper)
+        return clean(to_bgr(pil_image), self.upright)
 
     def answer(self, full, paper, lines):
         views = [paper] if paper is full else [full, paper]  # เฉลี่ยคำตอบจากภาพเต็มกับภาพเฉพาะกระดาษ
         if self.name == "vit":
             x = lines[None].astype(np.float32) / 255
             return np.mean([self.vit(v, x) for v in views], axis=0)
-        titles = title_scores(self.reader, np.stack([line_hog(v) for v in lines])[None], lines.max((1, 2))[None] == 0)
+        read, empty = np.stack([line_hog(v) for v in lines])[None], lines.max((1, 2))[None] == 0
+        text = np.hstack([title_scores(self.reader, read, empty), word_scores(self.words, read, empty)])
         hogs = np.stack([features(v, **self.hog) for v in views])
-        return self.model.predict_proba(join(hogs, np.repeat(titles, len(views), 0), self.scale)).mean(0)
+        return self.model.predict_proba(join(hogs, np.repeat(text, len(views), 0), self.scale)).mean(0)
 
     def predict_proba(self, pil_image):
         """คืนค่าความน่าจะเป็น 10 ตัว เรียงตาม CLASSES"""
