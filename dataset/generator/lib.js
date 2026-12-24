@@ -86,16 +86,17 @@ function context(seed) {
 const kv = (rows, style = '') => `<div style="${style}">${rows.map(([k, v]) => `<div class="row"><span class="g">${k}</span><span class="n">${v}</span></div>`).join('')}</div>`;
 
 // cols: [label, isNumber]; the look is random and shared by every document type.
-function table(x, cols, rows, look = x.r.int(0, 4)) {
+function table(x, cols, rows, look = x.r.int(0, 5)) {
+  const tint = x.r.chance(0.18) ? `background:${x.r.pick([x.light, x.mid, `hsl(${x.r.int(0, 359)},70%,80%)`])};` : '';
   const cell = (i) => (cols[i][1] ? 'n' : '');
   const head = [
     `background:${x.c};color:#fff`, `background:${x.light};border:1px solid ${x.c}`,
-    `border-top:2px solid ${x.c};border-bottom:2px solid ${x.c}`, `background:#eee;border:1px solid #777`, `border-bottom:1px solid #333`,
+    `border-top:2px solid ${x.c};border-bottom:2px solid ${x.c}`, `background:#eee;border:1px solid #777`, `border-bottom:1px solid #333`, `color:${x.c};border:1px solid #222`,
   ][look];
-  const body = [`border-bottom:1px solid #ddd`, `border:1px solid ${x.c}`, '', `border:1px solid #777`, `border-bottom:1px dotted #aaa`][look];
+  const body = [`border-bottom:1px solid #ddd`, `border:1px solid ${x.c}`, '', `border:1px solid #777`, `border-bottom:1px dotted #aaa`, 'border-left:1px solid #222;border-right:1px solid #222'][look];
   const zebra = look === 2;
   const pd = x.r.int(4, 9);
-  return `<table><tr>${cols.map((c, i) => `<th class="${cell(i)}" style="padding:${pd}px 9px;${head}">${c[0]}</th>`).join('')}</tr>${rows.map((row, k) => `<tr style="${zebra && k % 2 ? `background:${x.light}` : ''}">${row.map((v, i) => `<td class="${cell(i)}" style="padding:${pd}px 9px;${body}">${typeof v === 'number' ? money(v) : v || '&nbsp;'}</td>`).join('')}</tr>`).join('')}</table>`;
+  return `<table style="${tint}${look === 5 ? 'border-bottom:1px solid #222' : ''}"><tr>${cols.map((c, i) => `<th class="${cell(i)}" style="padding:${pd}px 9px;${head}">${c[0]}</th>`).join('')}</tr>${rows.map((row, k) => `<tr style="${zebra && k % 2 ? `background:${x.light}` : ''}">${row.map((v, i) => `<td class="${cell(i)}" style="padding:${pd}px 9px;${body}">${typeof v === 'number' ? money(v) : v || '&nbsp;'}</td>`).join('')}</tr>`).join('')}</table>`;
 }
 
 function logo(x, size = 46) { // an abstract mark, not modelled on any brand
@@ -107,13 +108,13 @@ function logo(x, size = 46) { // an abstract mark, not modelled on any brand
 
 function header(x, who, title, sub, extra = '') {
   const L = x.r.chance(0.75) ? logo(x, x.r.int(40, 70)) : '';
-  const T = `<div style="font-size:${x.r.int(24, 38)}px;font-weight:700;line-height:1.3;color:${x.r.chance(0.6) ? x.c : '#222'}">${title}</div>`;
+  const T = `<div data-title style="font-size:${x.r.int(24, 38)}px;font-weight:700;line-height:1.3;color:${x.r.chance(0.6) ? x.c : '#222'}">${title}</div>`;
   const S = sub && x.r.chance(0.7) ? `<div class="g">${sub}</div>` : '';
   const W = `<div><b style="font-size:20px">${who}</b><div class="g">${extra}</div></div>`;
   switch (x.r.int(0, 4)) {
     case 0: return `<div class="row"><div style="display:flex;gap:14px">${L}${W}</div><div style="text-align:right">${T}${S}</div></div>`;
     case 1: return `<div style="text-align:center">${L}${W}${T}${S}</div>`;
-    case 2: return `<div class="row" style="background:${x.c};color:#fff;margin:-50px -${x.padX}px 0;padding:28px ${x.padX}px"><div><b style="font-size:20px">${who}</b><div class="s">${extra}</div></div><div style="font-size:28px;font-weight:700;text-align:right">${title}</div></div>`;
+    case 2: return `<div class="row" style="background:${x.c};color:#fff;margin:-50px -${x.padX}px 0;padding:28px ${x.padX}px"><div><b style="font-size:20px">${who}</b><div class="s">${extra}</div></div><div data-title style="font-size:28px;font-weight:700;text-align:right">${title}</div></div>`;
     case 3: return `<div class="row" style="border-bottom:${x.r.int(1, 6)}px solid ${x.c};padding-bottom:14px"><div>${T}${S}</div><div style="display:flex;gap:14px;text-align:right">${W}${L}</div></div>`;
     default: return `<div style="display:flex;gap:14px">${L}${W}</div><div style="text-align:center;border:1.5px solid ${x.c};margin-top:16px;padding:6px">${T}${S}</div>`;
   }

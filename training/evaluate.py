@@ -15,20 +15,26 @@ from PIL import Image
 from sklearn.metrics import confusion_matrix, f1_score
 
 from common import CLASSES, read_rows
+from orient import turn
 from predict import MODELS, Classifier
 
-SPLITS = ("val", "test", "test_unseen_layout")
+SPLITS = ("train", "val", "test", "test_unseen_layout", "test_turned")  # test_turned คือชุด test ที่ถูกหมุน 90, 180 หรือ 270 องศา
 FILES = {"vit": "vit.onnx", "svm_hog": "svm_hog.joblib", "rf_hog": "rf_hog.joblib"}
+TRAIN_STEP = 12  # ชุด train วัดแค่ 1 ใน 12 (1,000 ภาพ) เพื่อดูว่าโมเดลท่องจำแค่ไหน
 _loaded = {}
 
 
-def answer(file, data, models):
-    """คำตอบของทั้ง 3 โมเดลต่อภาพ 1 ภาพ"""
+def answer(job, data, models):
+    """ความน่าจะเป็นจากทั้ง 3 โมเดลต่อภาพ 1 ภาพ"""
+    file, k = job
     cv2.setNumThreads(1)
     if not _loaded:
         _loaded.update({m: Classifier(models, m) for m in MODELS})
     image = Image.open(Path(data) / file).convert("RGB")
-    return [_loaded[m].predict(image) for m in MODELS]
+    if k:
+        image = Image.fromarray(turn(np.asarray(image), k))
+    ready = _loaded[MODELS[0]].prepare(image)
+    return np.stack([_loaded[m].answer(*ready) for m in MODELS])
 
 
 def main(data, models, out):
@@ -37,16 +43,21 @@ def main(data, models, out):
     result, wrong = {m: {} for m in MODELS}, []
     with ProcessPoolExecutor(os.cpu_count()) as pool:
         for split in SPLITS:
-            rows = read_rows(data, split)
+            turned = split == "test_turned"
+            rows = read_rows(data, "test" if turned else split)
+            if split == "train":
+                rows = rows[::TRAIN_STEP]
             truth = [r["label"] for r in rows]
-            answers = list(pool.map(partial(answer, data=data, models=models), [r["file"] for r in rows], chunksize=16))
-            for m, pred in zip(MODELS, zip(*answers)):
+            probs = np.stack(list(pool.map(partial(answer, data=data, models=models), [(r["file"], 1 + i % 3 if turned else 0) for i, r in enumerate(rows)], chunksize=16)))
+            np.save(out / f"probabilities_{split}.npy", probs.astype(np.float32))  # (ภาพ, โมเดล, ประเภท)
+            for i, m in enumerate(MODELS):
+                pred = [CLASSES[j] for j in probs[:, i].argmax(1)]
                 cm = confusion_matrix(truth, pred, labels=CLASSES)
                 looks, ok = np.array([r["look"] for r in rows]), np.array(truth) == np.array(pred)
                 result[m][split] = {
                     "accuracy": round(float(ok.mean()), 4),
                     "macro_f1": round(float(f1_score(truth, pred, labels=CLASSES, average="macro", zero_division=0)), 4),
-                    "recall_per_class": {c: round(float(cm[i, i] / cm[i].sum()), 3) for i, c in enumerate(CLASSES)},
+                    "recall_per_class": {c: round(float(cm[j, j] / cm[j].sum()), 3) for j, c in enumerate(CLASSES)},
                     "accuracy_per_look": {k: round(float(ok[looks == k].mean()), 3) for k in ("screen", "scan", "photo")},
                     "confusion_matrix": cm.tolist()}
                 wrong += [[m, split, r["file"], t, p] for r, t, p in zip(rows, truth, pred) if t != p]

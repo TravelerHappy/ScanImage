@@ -51,29 +51,30 @@
    "en": "Withholding tax certificate"
   }
  ],
- "stored_size": 512,
+ "orientation_file": "orient.onnx",
+ "stored_size": 768,
  "vit_input_size": 224,
  "models": {
   "vit": {
    "name": "ViT ขนาดเล็ก",
    "file": "vit.onnx",
-   "test_accuracy": 0.969,
-   "unseen_layout_accuracy": 0.766,
-   "ms_per_image": 121.7
+   "test_accuracy": 0.932,
+   "unseen_layout_accuracy": 0.857,
+   "ms_per_image": 167.5
   },
   "svm_hog": {
    "name": "SVM + HOG",
    "file": "svm_hog.joblib",
-   "test_accuracy": 0.849,
-   "unseen_layout_accuracy": 0.484,
-   "ms_per_image": 101.3
+   "test_accuracy": 0.885,
+   "unseen_layout_accuracy": 0.674,
+   "ms_per_image": 165.8
   },
   "rf_hog": {
    "name": "Random Forest + HOG",
    "file": "rf_hog.joblib",
-   "test_accuracy": 0.768,
-   "unseen_layout_accuracy": 0.441,
-   "ms_per_image": 111.9
+   "test_accuracy": 0.836,
+   "unseen_layout_accuracy": 0.592,
+   "ms_per_image": 158.9
   }
  },
  "scores_note": "วัดจากภาพสังเคราะห์เท่านั้น ยังไม่เคยวัดกับเอกสารจริง",
