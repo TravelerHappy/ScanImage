@@ -1,12 +1,14 @@
-"""หากระดาษในภาพถ่ายแล้วดัดให้ตรง ใช้การประมวลผลภาพแบบดั้งเดิม ไม่มีการเรียนรู้และไม่ใช่ CNN
+"""หากระดาษในภาพถ่ายแล้วดัดให้ตรง
 
-แนวคิด: พื้นหลังมักแตะขอบภาพ จึงเดาสีพื้นหลังจากขอบ แล้วให้ GrabCut แยกกระดาษออกมา
-พื้นหลังที่มีลาย (เสื่อ ผ้า) มีทั้งสีอ่อนและสีเข้มปนกัน รอบที่สองจึงวัด "ความหยาบ" ของพื้นผิวด้วย
+finder.py (transformer ขนาดเล็กที่เทรนเอง ไม่ใช่ CNN) บอกว่าจุดไหนเป็นกระดาษ แล้วไฟล์นี้หามุมทั้ง 4 จากรูปร่างที่ได้
 ถ้าไม่มั่นใจว่าเจอกระดาษจริง จะคืนภาพเดิม"""
+from pathlib import Path
+
 import cv2
 import numpy as np
 
-WORK = 160  # หากระดาษบนภาพย่อเพื่อให้เร็ว
+SIZE = 192  # ภาพที่ส่งให้ finder เท่ากับ finder.SIZE
+MARGIN = .008  # เผื่อขอบกระดาษออกไปเล็กน้อย ตัวหนังสือที่ชิดขอบจะได้ไม่หาย
 
 
 def order(p):
@@ -16,81 +18,49 @@ def order(p):
     return np.roll(p, -int(p.sum(1).argmin()), axis=0)  # เริ่มที่มุมซ้ายบน
 
 
-def segment(small, side_free):
-    """แยกกระดาษด้วย GrabCut แล้วคืน (คะแนนความเป็นสี่เหลี่ยม, มุมทั้ง 4) หรือ None"""
-    sh, sw = small.shape[:2]
-    m = np.full((sh, sw), cv2.GC_PR_BGD, np.uint8)
-    m[sh // 5:-(sh // 5), sw // 5:-(sw // 5)] = cv2.GC_PR_FGD
-    b = max(2, round(.025 * max(sh, sw)))
-    m[:, :b], m[:, -b:] = cv2.GC_BGD, cv2.GC_BGD
-    # ใบเสร็จยาวมักล้นขอบบนและล่าง จึงไม่บังคับให้สองขอบนั้นเป็นพื้นหลังในรอบที่สอง
-    if side_free:
-        m[:, sw // 3:-(sw // 3)] = cv2.GC_PR_FGD
-    else:
-        m[:b], m[-b:] = cv2.GC_BGD, cv2.GC_BGD
-    m[int(sh * .42):int(sh * .58), int(sw * .42):int(sw * .58)] = cv2.GC_FGD
-    cv2.setRNGSeed(0)
-    try:
-        cv2.grabCut(small, m, None, np.zeros((1, 65)), np.zeros((1, 65)), 4, cv2.GC_INIT_WITH_MASK)
-    except cv2.error:
-        return None
-    fg = ((m == cv2.GC_FGD) | (m == cv2.GC_PR_FGD)).astype(np.uint8)
-    fg = cv2.morphologyEx(cv2.morphologyEx(fg, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
-    contours = cv2.findContours(fg, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[-2]
+def corners(p, w, h):
+    """p: ความมั่นใจว่าเป็นกระดาษ (192, 192) คืนมุมทั้ง 4 ในภาพขนาด w x h หรือ None ถ้ากระดาษเต็มภาพหรือรูปร่างไม่น่าใช่กระดาษ"""
+    k = 400 / max(w, h)
+    p = cv2.resize(p, (max(16, round(w * k)), max(16, round(h * k))), interpolation=cv2.INTER_LINEAR)
+    on = cv2.morphologyEx((p > .5).astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    contours = cv2.findContours(on, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[-2]
     if not contours:
         return None
     c = max(contours, key=cv2.contourArea)
     hull, area = cv2.convexHull(c), cv2.contourArea(c)
-    box = cv2.boxPoints(cv2.minAreaRect(hull))
-    fill = area / max(1., cv2.contourArea(box))
-    # กระดาษต้องใหญ่พอ และมีรูปร่างใกล้สี่เหลี่ยม
-    if area < .08 * sh * sw or area > .96 * sh * sw or fill < (.8 if side_free else .75):
+    if not .04 * on.size < area < .96 * on.size:
         return None
-    quad = cv2.approxPolyDP(hull, .04 * cv2.arcLength(hull, True), True)
-    if len(quad) == 4 and cv2.contourArea(quad) > .85 * area:
+    box = cv2.boxPoints(cv2.minAreaRect(hull))
+    quad = cv2.approxPolyDP(hull, .03 * cv2.arcLength(hull, True), True)
+    if len(quad) == 4 and cv2.contourArea(quad) > .95 * area:
         box = quad[:, 0]
-    return order(np.asarray(box))
+    if area < .72 * cv2.contourArea(order(box)):
+        return None
+    q = order(box)
+    q += (q - q.mean(0)) * 2 * MARGIN
+    return np.clip(q, 0, [on.shape[1], on.shape[0]]).astype(np.float32) / np.float32([on.shape[1] / w, on.shape[0] / h])
 
 
-def texture_view(small):
-    """ภาพ 3 ช่อง: ความสว่างสูงสุดรอบ ๆ, ความหยาบของพื้นผิว, และสีที่เบลอแล้ว"""
-    g = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-    dark = cv2.blur(cv2.erode(cv2.medianBlur(g, 3), np.ones((9, 9), np.uint8)), (7, 7))  # มืดในบริเวณที่มีลายเข้ม
-    f = g.astype(np.float32)
-    rough = np.sqrt(np.maximum(cv2.blur(f * f, (13, 13)) - cv2.blur(f, (13, 13)) ** 2, 0))
-    sat = cv2.blur(cv2.cvtColor(small, cv2.COLOR_BGR2HSV)[..., 1], (9, 9))
-    return cv2.merge([dark, np.clip(rough * 3, 0, 255).astype(np.uint8), sat])
+class Paper:
+    def __init__(self, folder=Path(__file__).parents[1] / "models"):
+        import onnxruntime
+        opts = onnxruntime.SessionOptions()
+        opts.intra_op_num_threads = 1
+        self.model = onnxruntime.InferenceSession(str(Path(folder) / "finder.onnx"), opts, providers=["CPUExecutionProvider"])
 
+    def find(self, img):
+        """คืนมุมทั้ง 4 ของกระดาษ หรือ None ถ้าไม่พบ หรือกระดาษเต็มภาพอยู่แล้ว"""
+        x = cv2.resize(img, (SIZE, SIZE), interpolation=cv2.INTER_AREA)[None].astype(np.float32) / 255
+        z = self.model.run(None, {"image": x})[0][0]
+        return corners(1 / (1 + np.exp(-z)), img.shape[1], img.shape[0])
 
-def find_paper(img):
-    """คืนมุมทั้ง 4 ของกระดาษ หรือ None ถ้าไม่พบ"""
-    h, w = img.shape[:2]
-    k = WORK / max(h, w)
-    raw = cv2.resize(img, (max(16, round(w * k)), max(16, round(h * k))), interpolation=cv2.INTER_AREA)
-    # ขอบภาพขาวสะอาดอยู่แล้ว แปลว่าเป็นไฟล์หรือภาพสแกนที่กระดาษเต็มภาพ ถ้าตัดอีกจะเสียหัวกระดาษไป
-    hsv = cv2.cvtColor(raw, cv2.COLOR_BGR2HSV)
-    white = (hsv[..., 2] > 225) & (hsv[..., 1] < 40)
-    for d in (0, 3, 6, 9):  # เผื่อมีกรอบหรือเงาบาง ๆ รอบนอก
-        r = white[d:len(white) - d, d:white.shape[1] - d]
-        if np.concatenate([r[:3].ravel(), r[-3:].ravel(), r[:, :3].ravel(), r[:, -3:].ravel()]).mean() > .4:
-            return None
-    # ลบตัวหนังสือออกจากกระดาษก่อน เพื่อให้กระดาษเป็นสีเรียบ
-    q = segment(cv2.morphologyEx(raw, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)), False)
-    if q is None:
-        rough_edge = texture_view(raw)[..., 1]
-        side = np.concatenate([rough_edge[:, :12].ravel(), rough_edge[:, -12:].ravel()])
-        if np.median(side) > 40:  # ลองรอบที่สองเฉพาะเมื่อขอบซ้ายขวามีลายชัด
-            q = segment(texture_view(raw), True)
-    return None if q is None else q / k
-
-
-def straighten(img):
-    q = find_paper(img)
-    if q is None:
-        return img
-    w = int(max(np.linalg.norm(q[0] - q[1]), np.linalg.norm(q[3] - q[2])))
-    h = int(max(np.linalg.norm(q[0] - q[3]), np.linalg.norm(q[1] - q[2])))
-    if min(w, h) < 30:
-        return img
-    M = cv2.getPerspectiveTransform(q, np.float32([[0, 0], [w, 0], [w, h], [0, h]]))
-    return cv2.warpPerspective(img, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    def straighten(self, img):
+        q = self.find(img)
+        if q is None:
+            return img
+        w = int(max(np.linalg.norm(q[0] - q[1]), np.linalg.norm(q[3] - q[2])))
+        h = int(max(np.linalg.norm(q[0] - q[3]), np.linalg.norm(q[1] - q[2])))
+        if min(w, h) < 30:
+            return img
+        M = cv2.getPerspectiveTransform(q, np.float32([[0, 0], [w, 0], [w, h], [0, h]]))
+        return cv2.warpPerspective(img, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)

@@ -12,11 +12,14 @@ from augment import augment
 from common import CLASSES, letterbox, read_rows
 from hog_features import HOG_CONFIG, features
 from lines import text_lines
-from paper import straighten
+from paper import Paper
 from pipeline import page, shrink
 
 
 SMALL = (560, 800)  # ด้านยาวของภาพเล็ก (พิกเซล) เหมือนภาพที่ถูกย่อตอนส่งผ่านแชท
+
+
+finder = None  # โหลดครั้งเดียวต่อหนึ่ง process
 
 
 def smaller(img, seed):
@@ -30,10 +33,12 @@ def smaller(img, seed):
 
 def one(job, data, train, small):
     i, file = job
+    global finder
     cv2.setNumThreads(1)
+    finder = finder or Paper()
     img = cv2.imread(str(Path(data) / file))
     full = shrink(smaller(img, i) if small else img)
-    paper = straighten(full)
+    paper = finder.straighten(full)
     big, wide = (letterbox(v, HOG_CONFIG["size"]) for v in (paper, full))
     if not train:
         views = [big, wide]

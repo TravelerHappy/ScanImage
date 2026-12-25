@@ -1,5 +1,6 @@
 // Step 1: draw clean documents. usage: node render.js <outDir> [--train N] [--other N] [--types a,b] [--round 4]
 // --round 5 draws round5.js: more statements, two-title documents and the group "other", with its own number of images per type.
+// --round 6 draws round6.js the same way: titles on dark bands, blank forms and passbook pages, for training only.
 // Without --round it draws the round 3 set. With --round 4 it draws the additional layouts, watermarks and stamps in round4.js.
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
@@ -8,10 +9,10 @@ const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ?
 const out = process.argv[2];
 const round = arg('round', '3'), { withOverlay } = require('./round4');
 const R = round === '3' ? null : require(`./round${round}`), prefix = R ? `r${round}` : '';
-const names = arg('types', Object.keys(round === '5' ? R.LAYOUTS : types).join(',')).split(',');
+const names = arg('types', Object.keys(R && R.COUNTS ? R.LAYOUTS : types).join(',')).split(',');
 
 const jobs = [];
-for (const t of names) for (const [split, n] of ['train', 'val', 'test', 'test_unseen_layout'].map((s, i) => [s, arg(i ? 'other' : 'train', round === '5' ? R.COUNTS[t][i] : i ? 100 : 1200)])) {
+for (const t of names) for (const [split, n] of ['train', 'val', 'test', 'test_unseen_layout'].map((s, i) => [s, arg(i ? 'other' : 'train', R && R.COUNTS ? R.COUNTS[t][i] : i ? 100 : 1200)])) {
   if (R) {
     const k = R.LAYOUTS[t].train.length;
     for (let i = 0; i < n; i++) jobs.push({ t, split, i, layout: split === 'test_unseen_layout' ? `U${round}` : `R${round}${i % k}` });

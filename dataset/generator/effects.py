@@ -100,8 +100,9 @@ def redact(g, img):
     return img
 
 
-def photo(g, doc, size=1000):
-    """size: longest side of the photo in pixels, 1000 being the scale every measure below was chosen at"""
+def photo(g, doc, size=1000, truth=False, table=background):
+    """size: longest side of the photo in pixels, 1000 being the scale every measure below was chosen at
+    truth: also return where the sheet is (white on black), used to teach the paper finder"""
     z = size / 1000
     if max(doc.shape[:2]) > 1400 * z:
         k = 1400 * z / max(doc.shape[:2])
@@ -115,7 +116,7 @@ def photo(g, doc, size=1000):
     aspect = g.choice([3 / 4, 3 / 4, 2 / 3, 1, 4 / 3, 9 / 16])
     h, w = (1000, int(1000 * aspect)) if aspect <= 1 else (int(1000 / aspect), 1000)
     H, W = round(h * z), round(w * z)
-    canvas = cv2.resize(background(g, h, w), (W, H), interpolation=cv2.INTER_LINEAR)
+    canvas = cv2.resize(table(g, h, w), (W, H), interpolation=cv2.INTER_LINEAR)
     h, w = doc.shape[:2]
     fit = min(W / w, H / h)
     # from a small sheet on a table to a close-up that runs out of the frame
@@ -143,8 +144,8 @@ def photo(g, doc, size=1000):
             img = img * (1 - lay) + np.float32([110, 145, 195]) * g.uniform(.45, 1.15) * lay
     # uneven light, dim rooms and a colour cast
     light = smooth(g, 3, H, W, .62, 1.12) * (g.uniform(.45, .8) if g.random() < .2 else 1)
-    img = img * light[..., None] * g.uniform(.88, 1.06, 3)
-    return np.clip(img, 0, 255).astype(np.uint8)
+    img = np.clip(img * light[..., None] * g.uniform(.88, 1.06, 3), 0, 255).astype(np.uint8)
+    return (img, mask) if truth else img
 
 
 def scan(g, doc):
@@ -185,7 +186,7 @@ def one(job):
     seed = zlib.crc32("/".join(Path(src).parts[-3:]).encode())
     g, own = np.random.default_rng(seed), np.random.default_rng((seed, 1))
     doc = cv2.imread(src)
-    if Path(src).name.startswith(("r4_", "r5_")) and g.random() < .15:
+    if Path(src).name.startswith(("r4_", "r5_", "r6_")) and g.random() < .15:
         doc = partial(g, doc)
     # what people send runs from a small saved picture to a sharp phone photo
     size = round(own.uniform(640, 1000) if own.random() < .25 else own.uniform(1000, 1600))

@@ -1,10 +1,11 @@
 // Header strips only, for teaching the models to read document titles.
 // Every type shares the same header styles, so the wording of the title is the only clue.
 // usage: node titles.js <outDir> [--n 30000] [--round 5]
-// --round 5 adds the titles in round5.js (files start with r5_). Run both into the same folder: titles.csv then lists every file.
+// --round 5 adds the titles in round5.js (files start with r5_), and --round 6 the titles on dark bands in round6.js (r6_).
+// Run all of them into the same folder: titles.csv then lists every file.
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
-const L = require('./lib'), { MONO, headBox } = require('./varied'), R4 = require('./round4'), R5 = require('./round5');
+const L = require('./lib'), { MONO, headBox } = require('./varied'), R4 = require('./round4'), R5 = require('./round5'), R6 = require('./round6');
 const TITLES = {
   invoice: [['ใบแจ้งหนี้', 'ใบแจ้งหนี้', 'ใบแจ้งหนี้ / ใบวางบิล', 'ใบแจ้งหนี้ / ใบส่งของ', 'INVOICE'], 'INVOICE'],
   tax_invoice: [['ใบกำกับภาษี', 'ใบกำกับภาษี', 'ใบกำกับภาษีเต็มรูป', 'ใบกำกับภาษี / ใบส่งของ', 'TAX INVOICE'], 'TAX INVOICE'],
@@ -24,12 +25,12 @@ const NEW = {
     'สัญญาเช่า|RENTAL AGREEMENT', 'สัญญาจ้างงาน|EMPLOYMENT CONTRACT', 'ใบสมัครงาน|APPLICATION FORM', 'ประกาศ|ANNOUNCEMENT', 'รายงานประจำปี|ANNUAL REPORT', 'ใบรับประกัน|WARRANTY CARD', 'ใบเบิกเงิน|PAYMENT REQUEST', 'ใบสำคัญจ่าย|PAYMENT VOUCHER', 'ใบลาพักร้อน|LEAVE FORM',
     'หนังสือรับรอง|CERTIFICATE', 'ใบนัดหมาย|APPOINTMENT', 'รายการสินค้า|PRICE LIST', 'บัตรประจำตัว|IDENTITY CARD', 'ใบปลิว|LEAFLET', 'ตารางเรียน|TIMETABLE', 'ใบขนสินค้า|CUSTOMS FORM', 'กรมธรรม์ประกันภัย|INSURANCE POLICY', 'คำขอเปิดบัญชี|ACCOUNT OPENING FORM', 'แบบฟอร์มลงทะเบียน|REGISTRATION FORM', 'ใบตรวจรับงาน|INSPECTION REPORT'].map((s) => s.split('|')),
 };
-const five = arg('round', '4') === '5', pre = five ? 'r5_' : '';
-const order = five ? ['other', 'invoice', 'other', 'tax_invoice', 'other', 'receipt', 'other', 'bank_statement', 'other', 'credit_card_statement'] : ['invoice', 'tax_invoice', 'invoice', 'tax_invoice', 'invoice', 'other', 'receipt', 'other', ...Object.keys(TITLES).slice(2)]; // look-alikes and unknown titles come up more often
+const round = arg('round', '4'), six = round === '6', five = round === '5' || six, pre = five ? `r${round}_` : ''; // five: every line of a title gets its own label
+const order = six ? ['invoice', 'tax_invoice', 'receipt', 'other', 'invoice', 'tax_invoice', 'receipt', 'other', 'bank_statement', 'credit_card_statement', 'payslip'] : five ? ['other', 'invoice', 'other', 'tax_invoice', 'other', 'receipt', 'other', 'bank_statement', 'other', 'credit_card_statement'] : ['invoice', 'tax_invoice', 'invoice', 'tax_invoice', 'invoice', 'other', 'receipt', 'other', ...Object.keys(TITLES).slice(2)]; // look-alikes and unknown titles come up more often
 // Two titles may share a line or take one line each, so round 5 labels every line by the words on it:
 // [what its first words say, which of the ten types comes first on the whole line]. Empty when a title is cut in the middle.
 const plain = (s) => s.toUpperCase().replace(/\s/g, '');
-const KNOWN = [...Object.entries(R4.TITLES), ...Object.entries(R5.TITLES)].flatMap(([t, list]) => list.flatMap((names) => names.filter((s) => !s.includes('/')).map((s) => [plain(s), t])))
+const KNOWN = [...Object.entries(R4.TITLES), ...Object.entries(R5.TITLES), ...Object.entries(R6.TITLES)].flatMap(([t, list]) => list.flatMap((names) => names.filter((s) => !s.includes('/')).map((s) => [plain(s), t])))
   .concat(['ใบส่งของ', 'ใบส่งสินค้า', 'DELIVERY NOTE', 'DELIVERY ORDER'].map((s) => [plain(s), 'other'])).sort((a, b) => b[0].length - a[0].length);
 const say = (s) => (KNOWN.find(([k]) => plain(s).startsWith(k)) || [])[1];
 const labels = (text) => { const all = text.split('/').map(say), first = all[0]; return first ? [first, all.find((t) => t && t !== 'other') || 'other'] : ['', '']; };
@@ -56,12 +57,12 @@ const css = [...L.FONTS, ...L.HAND, ...MONO].map(face).join('') + `*{box-sizing:
     await page.evaluate(`window.visualLines = ${visualLines}`);
     await page.evaluate((fs_) => Promise.all(fs_.flatMap((f) => [document.fonts.load(`16px ${f}`, 'กA'), document.fonts.load(`700 16px ${f}`, 'กA')])), L.FONTS);
     while (next < n) {
-      const i = next++, t = order[i % order.length], x = L.context(`${five ? 'r5' : ''}title/${i}`), [names, sub] = TITLES[t] || [], fresh = five || !names || x.r.chance(0.6);
+      const i = next++, t = order[i % order.length], x = L.context(`${five ? `r${round}` : ''}title/${i}`), [names, sub] = TITLES[t] || [], fresh = five || !names || x.r.chance(0.6);
       const w = x.r.int(800, 1050), who = x.r.chance(0.6) ? x.co : x.bank;
       const extra = `${x.addr()}<br>${x.r.chance(0.7) ? 'เลขประจำตัวผู้เสียภาษี ' + x.tax() : 'โทร ' + x.phone()}`;
       const under = `<div style="height:${x.r.int(8, 34)}px"></div>` + headBox(x, `${x.co2}<br>${x.addr()}<br>วันที่ ${x.date()}`);
       let top;
-      if (fresh) { const o = R4.setup(x); top = R4.head(x, o, who === x.co ? o.co : o.bank, R4.title(x, o, five ? R5.spaced(x, R5.TITLES[t]) : NEW[t]), extra); } else top = L.header(x, who, x.r.pick(names), sub, extra);
+      if (fresh) { const o = R4.setup(x); top = (six ? R6.band : R4.head)(x, o, who === x.co ? o.co : o.bank, R4.title(x, o, five ? R5.spaced(x, (six ? R6 : R5).TITLES[t]) : NEW[t]), extra, six ? 50 : undefined); } else top = L.header(x, who, x.r.pick(names), sub, extra);
       const body = top + under;
       const html = `<div class="doc" style="width:${w}px;height:${Math.round(w * 0.35)}px;padding:50px ${x.padX}px;background:${x.paper}">${body}</div>`;
       const { title, lines, ...box } = await page.evaluate(([h, f, s]) => { const e = document.getElementById('root'); e.style.cssText = `font-family:${f};font-size:${s}px`; e.innerHTML = h; const b = e.firstElementChild.getBoundingClientRect(), q = document.createRange(); q.selectNodeContents(e.querySelector('[data-title]')); const v = q.getBoundingClientRect(); return { width: b.width, height: b.height, title: [v.x, v.y, v.right, v.bottom].map(Math.round), lines: visualLines(e.querySelector('[data-title]')) }; }, [html, x.font, x.fs]);
@@ -71,7 +72,7 @@ const css = [...L.FONTS, ...L.HAND, ...MONO].map(face).join('') + `*{box-sizing:
       else where.push([file, t, t, ...title].join(','));
     }
   }));
-  const list = path.join(out, 'titles.csv'), old = five && fs.existsSync(list) ? fs.readFileSync(list, 'utf8').trim().split('\n').slice(1).filter((l) => !l.includes('/r5_')) : [];
+  const list = path.join(out, 'titles.csv'), old = five && fs.existsSync(list) ? fs.readFileSync(list, 'utf8').trim().split('\n').slice(1).filter((l) => !l.includes(`/${pre}`)) : [];
   fs.writeFileSync(list, 'file,label,whole,x0,y0,x1,y1\n' + [...old, ...where.sort()].join('\n') + '\n');
   await browser.close();
 })();

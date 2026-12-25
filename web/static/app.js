@@ -75,14 +75,19 @@ function percent(p) {
   return Math.round(p * 100) + "%";
 }
 
+const GUESS = 0.25; // เมื่อไม่รู้จักเอกสาร จะบอกประเภทที่ใกล้เคียงก็ต่อเมื่อโมเดลมั่นใจตั้งแต่ค่านี้ขึ้นไป
+
 function showResult(data) {
   const box = $("result");
   const parts = [];
   const unknown = data.level === "unknown";
+  const guess = !unknown || data.predictions[0].probability >= GUESS;
   if (unknown) parts.push(el("p", "ไม่รู้จักเอกสารนี้แน่ชัด อาจไม่ใช่เอกสารใน 10 ประเภท ควรตรวจด้วยตาอีกครั้ง", "flag"));
-  parts.push(el("p", unknown ? "ใกล้เคียงที่สุดคือ" : "เอกสารนี้น่าจะเป็น", "muted"));
-  parts.push(el("p", data.predictions[0].th, "answer"));
-  parts.push(el("p", data.predictions[0].en, "muted"));
+  if (guess) {
+    parts.push(el("p", unknown ? "ใกล้เคียงที่สุดคือ" : "เอกสารนี้น่าจะเป็น", "muted"));
+    parts.push(el("p", data.predictions[0].th, "answer"));
+    parts.push(el("p", data.predictions[0].en, "muted"));
+  } else parts.push(el("p", "ไม่มีประเภทไหนใกล้เคียงพอที่จะบอกได้", "muted"));
   if (data.level === "unsure") parts.push(el("p", "มีโมเดลอื่นที่ตอบต่างจากนี้", "muted"));
 
   const list = el("ul", undefined, "bars");
@@ -93,7 +98,7 @@ function showResult(data) {
     row.append(el("span", item.th), el("b", percent(item.probability)), bar);
     list.append(row);
   }
-  parts.push(list);
+  if (guess) parts.push(list);
   parts.push(el("p", `ตรวจด้วย ${data.model_name} ใช้เวลา ${data.milliseconds} มิลลิวินาที รวมเวลาที่โมเดลอื่นช่วยตรวจ เปอร์เซ็นต์คือความมั่นใจของโมเดล ไม่ใช่โอกาสที่จะถูก และเทียบข้ามโมเดลไม่ได้`, "muted"));
   box.replaceChildren(...parts);
   box.hidden = false;

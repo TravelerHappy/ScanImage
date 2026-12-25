@@ -10,6 +10,7 @@ import numpy as np
 from common import CLASSES
 from hog_features import features, join, line_hog, title_scores, word_scores
 from orient import Upright
+from paper import Paper
 from pipeline import PAGE_SIZE, STORED_SIZE, clean, page  # noqa: F401
 
 MODELS = ("vit", "svm_hog", "rf_hog", "lgbm_hog")
@@ -33,7 +34,7 @@ def settle(p, sure):
 class Classifier:
     def __init__(self, folder, name):
         self.name = name
-        self.upright = Upright(folder)
+        self.finder, self.upright = Paper(folder), Upright(folder)
         if name == "vit":
             import onnxruntime
             opts = onnxruntime.SessionOptions()
@@ -54,7 +55,7 @@ class Classifier:
 
     def prepare(self, pil_image):
         """หากระดาษ หมุนให้ตั้งตรง และตัดบรรทัดตัวหนังสือ ใช้เหมือนกันทุกโมเดล"""
-        return clean(to_bgr(pil_image), self.upright)
+        return clean(to_bgr(pil_image), self.finder, self.upright)
 
     def answer(self, full, paper, lines):
         return settle(self.raw(full, paper, lines), SURE_OTHER[self.name])
