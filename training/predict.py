@@ -12,12 +12,22 @@ from hog_features import features, join, line_hog, title_scores, word_scores
 from orient import Upright
 from pipeline import PAGE_SIZE, STORED_SIZE, clean, page  # noqa: F401
 
-MODELS = ("vit", "svm_hog", "rf_hog")
+MODELS = ("vit", "svm_hog", "rf_hog", "lgbm_hog")
+# ตอบว่า "เอกสารอื่น" เฉพาะเมื่อมั่นใจตั้งแต่ค่านี้ขึ้นไป ไม่อย่างนั้นเอกสารใน 10 ประเภทจะถูกปฏิเสธโดยไม่จำเป็น (เลือกค่าจากชุด val)
+SURE_OTHER = {"vit": 0.0, "svm_hog": 0.66, "rf_hog": 0.34, "lgbm_hog": 0.54}
 
 
 def to_bgr(pil_image):
     """รับภาพ PIL (หมุนตาม EXIF มาแล้ว)"""
     return cv2.cvtColor(np.asarray(pil_image.convert("RGB")), cv2.COLOR_RGB2BGR)
+
+
+def settle(p, sure):
+    """ถ้าความน่าจะเป็นของ "เอกสารอื่น" ต่ำกว่า sure ให้เลือกจาก 10 ประเภทเท่านั้น"""
+    if p[-1] >= sure:
+        return p
+    p = np.append(p[:-1], 0)
+    return p / p.sum()
 
 
 class Classifier:
@@ -43,10 +53,13 @@ class Classifier:
         return e / e.sum()
 
     def prepare(self, pil_image):
-        """หากระดาษ หมุนให้ตั้งตรง และตัดบรรทัดตัวหนังสือ ใช้เหมือนกันทั้ง 3 โมเดล"""
+        """หากระดาษ หมุนให้ตั้งตรง และตัดบรรทัดตัวหนังสือ ใช้เหมือนกันทุกโมเดล"""
         return clean(to_bgr(pil_image), self.upright)
 
     def answer(self, full, paper, lines):
+        return settle(self.raw(full, paper, lines), SURE_OTHER[self.name])
+
+    def raw(self, full, paper, lines):
         views = [paper] if paper is full else [full, paper]  # เฉลี่ยคำตอบจากภาพเต็มกับภาพเฉพาะกระดาษ
         if self.name == "vit":
             x = lines[None].astype(np.float32) / 255
@@ -57,7 +70,7 @@ class Classifier:
         return self.model.predict_proba(join(hogs, np.repeat(text, len(views), 0), self.scale)).mean(0)
 
     def predict_proba(self, pil_image):
-        """คืนค่าความน่าจะเป็น 10 ตัว เรียงตาม CLASSES"""
+        """คืนค่าความน่าจะเป็น 11 ตัว เรียงตาม CLASSES ตัวสุดท้ายคือเอกสารอื่น"""
         return self.answer(*self.prepare(pil_image))
 
     def predict(self, pil_image):

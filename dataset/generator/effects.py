@@ -185,7 +185,7 @@ def one(job):
     seed = zlib.crc32("/".join(Path(src).parts[-3:]).encode())
     g, own = np.random.default_rng(seed), np.random.default_rng((seed, 1))
     doc = cv2.imread(src)
-    if Path(src).name.startswith("r4_") and g.random() < .15:
+    if Path(src).name.startswith(("r4_", "r5_")) and g.random() < .15:
         doc = partial(g, doc)
     # what people send runs from a small saved picture to a sharp phone photo
     size = round(own.uniform(640, 1000) if own.random() < .25 else own.uniform(1000, 1600))

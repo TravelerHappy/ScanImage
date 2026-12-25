@@ -19,13 +19,13 @@ from orient import turn
 from predict import MODELS, Classifier
 
 SPLITS = ("train", "val", "test", "test_unseen_layout", "test_turned")  # test_turned คือชุด test ที่ถูกหมุน 90, 180 หรือ 270 องศา
-FILES = {"vit": "vit.onnx", "svm_hog": "svm_hog.joblib", "rf_hog": "rf_hog.joblib"}
+FILES = {"vit": "vit.onnx", "svm_hog": "svm_hog.joblib", "rf_hog": "rf_hog.joblib", "lgbm_hog": "lgbm_hog.joblib"}
 TRAIN_STEP = 24  # ชุด train วัดแค่ 1 ใน 24 (1,000 ภาพ) เพื่อดูว่าโมเดลท่องจำแค่ไหน
 _loaded = {}
 
 
 def answer(job, data, models):
-    """ความน่าจะเป็นจากทั้ง 3 โมเดลต่อภาพ 1 ภาพ"""
+    """ความน่าจะเป็นจากทุกโมเดลต่อภาพ 1 ภาพ"""
     file, k = job
     cv2.setNumThreads(1)
     if not _loaded:
@@ -38,15 +38,18 @@ def answer(job, data, models):
 
 
 def groups(data, rows):
-    """แบ่งภาพทดสอบเป็นชุดเก่ากับชุดใหม่ ภาษา และมีลายน้ำหรือตราประทับ จาก info.csv ที่ describe.js สร้าง"""
+    """แบ่งภาพทดสอบตามรอบที่สร้าง ชนิดเอกสารใหม่ของรอบที่ 5 ภาษา และลายน้ำหรือตราประทับ จาก info.csv ที่ describe.js สร้าง"""
     file = Path(data) / "info.csv"
     if not file.exists():
         return {}
     with open(file, newline="") as fh:
         info = {r["file"]: r for r in csv.DictReader(fh)}
-    new = np.array(["r4_" in r["file"] for r in rows])
+    new, newest = (np.array([k in r["file"] for r in rows]) for k in ("r4_", "r5_"))
+    label = np.array([r["label"] for r in rows])
     thai, marked = (np.array([info.get(r["file"], {}).get(k) == v for r in rows]) for k, v in (("language", "thai"), ("marked", "1")))
-    return {"round3": ~new, "round4": new, "thai": thai, "english": ~thai, "marked": marked}
+    ten, statement = label != "other", np.isin(label, ["bank_statement", "credit_card_statement"])
+    return {"round3": ~new & ~newest, "round4": new, "ten_types": ten, "new_statements": newest & statement, "two_titles": newest & ten & ~statement,
+            "other": ~ten, "thai": thai & ten, "english": ~thai & ten, "marked": marked & ten}
 
 
 def main(data, models, out):
@@ -69,9 +72,9 @@ def main(data, models, out):
                 result[m][split] = {
                     "accuracy": round(float(ok.mean()), 4),
                     "macro_f1": round(float(f1_score(truth, pred, labels=CLASSES, average="macro", zero_division=0)), 4),
-                    "recall_per_class": {c: round(float(cm[j, j] / cm[j].sum()), 3) for j, c in enumerate(CLASSES)},
+                    "recall_per_class": {c: round(float(cm[j, j] / cm[j].sum()), 3) for j, c in enumerate(CLASSES) if cm[j].any()},
                     "accuracy_per_look": {k: round(float(ok[looks == k].mean()), 3) for k in ("screen", "scan", "photo")},
-                    "accuracy_per_group": {k: round(float(ok[v].mean()), 3) for k, v in ({} if split == "train" else groups(data, rows)).items()},
+                    "accuracy_per_group": {k: round(float(ok[v].mean()), 3) for k, v in ({} if split == "train" else groups(data, rows)).items() if v.any()},
                     "confusion_matrix": cm.tolist()}
                 wrong += [[m, split, r["file"], t, p] for r, t, p in zip(rows, truth, pred) if t != p]
                 print(m, split, result[m][split]["accuracy"], flush=True)

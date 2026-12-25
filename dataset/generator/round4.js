@@ -73,13 +73,13 @@ const CARD_T = [['ใบแจ้งยอดบัญชีบัตรเค�
 const PAY_T = [['สลิปเงินเดือน', 'PAY SLIP'], ['ใบแจ้งเงินเดือน', 'PAYSLIP'], ['ใบจ่ายเงินเดือน', 'SALARY SLIP'], ['ใบแจ้งรายได้', 'EARNINGS STATEMENT']];
 const WHT_T = [['หนังสือรับรองการหักภาษี ณ ที่จ่าย', 'WITHHOLDING TAX CERTIFICATE']];
 const copyMark = (x, o) => (x.r.chance(0.4) ? `<div style="text-align:${x.r.pick(['right', 'left', 'center'])}" class="s">${x.r.pick([o.t('ต้นฉบับ', 'ORIGINAL'), o.t('สำเนา', 'COPY'), '(' + o.t('เอกสารออกเป็นชุด', 'Issued as a set') + ')', o.t('สำหรับลูกค้า', 'For customer')])}</div>` : '');
-function trade(kind, look) {
+function trade(kind, look, names = TITLE[kind].filter((a) => a[0] !== 'ใบวางบิล')) { // names: round 5 passes other titles for the same sheet
   return (x) => {
     lift(x); const o = setup(x), r = x.r, s = sale(x, o), t = o.t;
     const paid = kind === 'receipt';
-    const h = head(x, o, o.co, title(x, o, TITLE[kind].filter((a) => a[0] !== 'ใบวางบิล')), `${o.addr()}<br>${t('เลขประจำตัวผู้เสียภาษี', 'Tax ID')} ${o.tax()} ${r.chance(0.5) ? o.branch() : ''}`);
+    const h = head(x, o, o.co, title(x, o, names), `${o.addr()}<br>${t('เลขประจำตัวผู้เสียภาษี', 'Tax ID')} ${o.tax()} ${r.chance(0.5) ? o.branch() : ''}`);
     const cust = panel(x, `${t(paid ? 'ได้รับเงินจาก' : 'ลูกค้า', paid ? 'Received from' : 'Bill to')}<br><b>${r.chance(0.7) ? o.v(o.co2) : o.name()}</b><br>${o.addr()}${r.chance(0.6) ? `<br>${t('เลขประจำตัวผู้เสียภาษี', 'Tax ID')} ${o.tax()} ${r.chance(0.5) ? o.branch() : ''}` : ''}`);
-    const meta = panel(x, facts(x, [[t('เลขที่', 'No.'), o.no(r.pick(['', 'IV', 'RE', 'TX', 'A-']), 7)], [t('วันที่', 'Date'), o.date()], ...(!paid && r.chance(0.6) ? [[t('ครบกำหนด', 'Due date'), o.date(x.d, x.mo + 1)]] : []), ...(r.chance(0.4) ? [[t('อ้างอิง', 'Ref.'), o.no('PO', 5)]] : []), ...(r.chance(0.3) ? [[t('พนักงานขาย', 'Sales'), o.name()]] : [])]));
+    const meta = panel(x, facts(x, [[t('เลขที่', 'No.'), o.no(r.pick(['', 'IV', 'RE', 'TX', 'A-']), 7)], [t('วันที่', 'Date'), o.date()], ...(!paid && kind !== 'other' && r.chance(0.6) ? [[t('ครบกำหนด', 'Due date'), o.date(x.d, x.mo + 1)]] : []), ...(r.chance(0.4) ? [[t('อ้างอิง', 'Ref.'), o.no('PO', 5)]] : []), ...(r.chance(0.3) ? [[t('พนักงานขาย', 'Sales'), o.name()]] : [])]));
     const cols = [...(r.chance(0.7) ? [[t('ลำดับ', 'No.')]] : []), [t('รายการ', 'Description')], [t('จำนวน', 'Qty'), 1], [t('ราคาต่อหน่วย', 'Unit price'), 1], [t('จำนวนเงิน', 'Amount'), 1]];
     const rows = s.items.map((i, k) => [...(cols.length === 5 ? [String(k + 1)] : []), ...i.map((v, j) => (j ? (o.blank ? '' : j === 1 ? String(v) : v) : o.blank ? '' : v))]);
     while (rows.length < r.pick([0, 0, 6, 10])) rows.push(cols.map(() => ''));
@@ -93,7 +93,7 @@ function trade(kind, look) {
     const big = `<div style="text-align:${r.pick(['left', 'right', 'center'])}"><span class="g">${t('จำนวนเงินรวมทั้งสิ้น', 'Grand total')}</span><div style="font-size:${r.int(28, 44)}px;font-weight:700;color:${x.c}">${o.m(s.total) || '........'} ${o.one('บาท', 'THB')}</div></div>`;
     if (look === 'striped') { // continuous printer paper, landscape: kept for the unseen test
       const holes = `background:radial-gradient(circle at 12px 14px,#bbb 5px,#fff0 6px) 0 0/24px 28px repeat-y,radial-gradient(circle at 12px 14px,#bbb 5px,#fff0 6px) 100% 0/24px 28px repeat-y,repeating-linear-gradient(#fff 0 26px,${x.light} 26px 52px)`;
-      return `<div class="doc" style="width:1250px;min-height:${r.int(720, 860)}px;padding:34px 60px;font:${r.int(15, 18)}px ${r.pick(V.MONO)},Sarabun;${holes}"><div class="row"><div>${o.co}<br>${o.addr()}</div>${meta}</div><div style="text-align:center" ><span data-title style="font-size:30px;font-weight:700">${title(x, o, TITLE[kind].filter((a) => a[0] !== 'ใบวางบิล'))}</span></div>${cust}${gap(x)}${table(x, cols, rows, 4)}${sums}<div class="row">${how}${sg}</div></div>`;
+      return `<div class="doc" style="width:1250px;min-height:${r.int(720, 860)}px;padding:34px 60px;font:${r.int(15, 18)}px ${r.pick(V.MONO)},Sarabun;${holes}"><div class="row"><div>${o.co}<br>${o.addr()}</div>${meta}</div><div style="text-align:center" ><span data-title style="font-size:30px;font-weight:700">${title(x, o, names)}</span></div>${cust}${gap(x)}${table(x, cols, rows, 4)}${sums}<div class="row">${how}${sg}</div></div>`;
     }
     const parts = r.pick([
       [copyMark(x, o), h, `<div class="row" style="align-items:flex-start"><div style="flex:1.3">${cust}</div><div style="flex:1">${meta}</div></div>`, items, sums, words, how, sg],
@@ -101,7 +101,7 @@ function trade(kind, look) {
       [h, meta, cust, items, `<div class="row"><div style="flex:1">${words}${how}</div><div>${sums}</div></div>`, sg, copyMark(x, o)],
       [copyMark(x, o), h, `<div class="row"><div style="flex:1">${meta}</div><div style="flex:1.2">${cust}</div></div>`, items, words, sums, sg, how],
     ]);
-    return (r.chance(0.3) ? HALF : A4)(x, parts.filter(Boolean).join(gap(x)) + (paid ? '' : pays(x, o)));
+    return (r.chance(0.3) ? HALF : A4)(x, parts.filter(Boolean).join(gap(x)) + (paid || kind === 'other' ? '' : pays(x, o)));
   };
 }
 const shortTax = (x) => { // abbreviated tax invoice on a small sheet
@@ -345,4 +345,6 @@ const TITLES = {
   transfer_slip: [['โอนเงินสำเร็จ', 'Transfer Successful'], ['ทำรายการสำเร็จ', 'Transaction Completed'], ['โอนเงินเรียบร้อยแล้ว', 'Transfer Completed'], ['ชำระเงินสำเร็จ', 'Payment Successful'], ['พร้อมเพย์สำเร็จ', 'Transfer Successful'], ['โอนเงิน', 'FUND TRANSFER'], ['รายการโอนเงิน', 'TRANSFER SLIP'], ['ใบบันทึกรายการโอนเงิน', 'TRANSFER SLIP']],
 };
 
-module.exports = { LAYOUTS, TITLES, setup, head, title, withOverlay };
+// Building blocks that round5.js uses too.
+const parts = { gap, shuffle, sheet, A4, HALF, lift, grid, facts, panel, signs, pays, sale, history, trade, ST, CARD_T, SHOPS };
+module.exports = { LAYOUTS, TITLES, setup, head, title, withOverlay, parts };

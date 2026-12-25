@@ -22,15 +22,19 @@ def line_hog(line):
 
 
 def title_scores(reader, hogs, empty):
-    """hogs: (ภาพ, บรรทัด, HOG) คืนคะแนนสูงสุดของชื่อเอกสารแต่ละแบบในภาพนั้น บรรทัดว่าง (empty) ไม่นับ"""
+    """hogs: (ภาพ, บรรทัด, HOG) คืนคะแนนสูงสุดของชื่อเอกสารแต่ละแบบในภาพนั้น ต่อด้วยคะแนนของบรรทัดแรกที่เป็นชื่อเอกสาร
+    เพราะถ้ามีสองชื่อ ชื่อแรกคือคำตอบ บรรทัดว่าง (empty) ไม่นับ"""
     n, k, d = hogs.shape
     p = reader.predict_proba(hogs.reshape(n * k, d)).reshape(n, k, -1)[..., 1:]
-    return np.where(empty[..., None], 0, p).max(1).astype(np.float32)
+    p = np.where(empty[..., None], 0, p)
+    named = p.sum(2) > .5
+    first = p[np.arange(n), named.argmax(1)] * named.any(1)[:, None]
+    return np.hstack([p.max(1), first]).astype(np.float32)
 
 
 def word_scores(readers, hogs, empty):
-    """คำในบรรทัดชวนให้นึกถึงเอกสารประเภทใด รวมจากทุกบรรทัดในภาพ คืน 20 ตัวต่อภาพ
-    10 ตัวแรกคือคะแนนรวม (log) ที่ทุกบรรทัดช่วยกันโหวต 10 ตัวหลังคือบรรทัดที่ชัดที่สุดของแต่ละประเภท
+    """คำในบรรทัดชวนให้นึกถึงเอกสารประเภทใด รวมจากทุกบรรทัดในภาพ คืน 2 ตัวต่อประเภทเอกสาร
+    ครึ่งแรกคือคะแนนรวม (log) ที่ทุกบรรทัดช่วยกันโหวต ครึ่งหลังคือบรรทัดที่ชัดที่สุดของแต่ละประเภท
     readers มี 2 ตัว ใช้ค่าเฉลี่ย"""
     n, k, d = hogs.shape
     count = np.maximum((~empty).sum(1), 1)[:, None]
@@ -49,7 +53,7 @@ def join(page_hog, text, scale):
 
 
 class SureSVM:
-    """SVM 10 ประเภทเทียบกันทีละคู่ (45 คู่) แต่ละคู่ให้คะแนนตามระยะห่างจากเส้นแบ่ง ไม่ใช่แค่แพ้หรือชนะ
+    """SVM หลายประเภทเทียบกันทีละคู่ (45 คู่) แต่ละคู่ให้คะแนนตามระยะห่างจากเส้นแบ่ง ไม่ใช่แค่แพ้หรือชนะ
     แล้วแปลงเป็นความมั่นใจด้วยค่า heat ตัวเดียวที่เลือกจากชุด val ให้ตรงกับโอกาสถูกจริง"""
     def __init__(self, model, heat=.14):
         self.model, self.heat = model, heat
@@ -62,6 +66,22 @@ class SureSVM:
             out[:, i] += pairs[:, k] / (n - 1)
             out[:, j] -= pairs[:, k] / (n - 1)
         return out
+
+    def chance(self, margins):
+        e = np.exp((margins - margins.max(1, keepdims=True)) / self.heat)
+        return e / e.sum(1, keepdims=True)
+
+    def predict_proba(self, x):
+        return self.chance(self.margins(x))
+
+
+class SureBoost:
+    """LightGBM ที่ปรับความมั่นใจให้ตรงกับโอกาสถูกจริงด้วยค่าเดียว (heat) โดยไม่เปลี่ยนลำดับคำตอบ"""
+    def __init__(self, model, heat=1.):
+        self.model, self.heat = model, heat
+
+    def margins(self, x):
+        return self.model.predict(x, raw_score=True)
 
     def chance(self, margins):
         e = np.exp((margins - margins.max(1, keepdims=True)) / self.heat)

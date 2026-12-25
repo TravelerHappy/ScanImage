@@ -9,7 +9,7 @@ PATCH_H, PATCH_W = 16, 8
 
 
 class Reader(nn.Module):
-    def __init__(self, dim=128, depth=4, heads=4, classes=9, words=10):
+    def __init__(self, dim=128, depth=4, heads=4, classes=10, words=11):
         super().__init__()
         from vit import Block, grid_positions
         self.config = dict(dim=dim, depth=depth, heads=heads, classes=classes, words=words)
@@ -34,3 +34,14 @@ class Reader(nn.Module):
 
     def forward(self, x):
         return self.out(self.summary(x))
+
+
+def widen(old, new):
+    """นำค่าที่เทรนไว้แล้วมาใส่โมเดลที่มีคำตอบเพิ่มขึ้น ส่วนของคำตอบใหม่คงค่าสุ่มไว้"""
+    out = {}
+    for name, v in new.items():
+        out[name] = v.clone()
+        if name in old:
+            part = tuple(slice(0, min(a, b)) for a, b in zip(old[name].shape, v.shape))
+            out[name][part] = old[name][part]
+    return out

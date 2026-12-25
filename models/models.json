@@ -58,23 +58,30 @@
   "vit": {
    "name": "ViT ขนาดเล็ก",
    "file": "vit.onnx",
-   "test_accuracy": 0.905,
-   "unseen_layout_accuracy": 0.8665,
-   "ms_per_image": 209.4
+   "test_accuracy": 0.891,
+   "unseen_layout_accuracy": 0.843,
+   "ms_per_image": 283.1
   },
   "svm_hog": {
    "name": "SVM + HOG",
    "file": "svm_hog.joblib",
-   "test_accuracy": 0.852,
-   "unseen_layout_accuracy": 0.7365,
-   "ms_per_image": 299.7
+   "test_accuracy": 0.836,
+   "unseen_layout_accuracy": 0.713,
+   "ms_per_image": 322.6
   },
   "rf_hog": {
    "name": "Random Forest + HOG",
    "file": "rf_hog.joblib",
-   "test_accuracy": 0.796,
-   "unseen_layout_accuracy": 0.7115,
-   "ms_per_image": 225.8
+   "test_accuracy": 0.778,
+   "unseen_layout_accuracy": 0.678,
+   "ms_per_image": 237.1
+  },
+  "lgbm_hog": {
+   "name": "LightGBM + HOG",
+   "file": "lgbm_hog.joblib",
+   "test_accuracy": 0.841,
+   "unseen_layout_accuracy": 0.703,
+   "ms_per_image": 208.0
   }
  },
  "scores_note": "วัดจากภาพสังเคราะห์เท่านั้น ยังไม่เคยวัดกับเอกสารจริง",
@@ -84,6 +91,7 @@
   "scikit-image": "0.26.0",
   "scikit-learn": "1.10.0",
   "onnxruntime": "1.32.0",
-  "joblib": "1.6.0"
+  "joblib": "1.6.0",
+  "lightgbm": "4.7.0"
  }
 }

@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from reader import Reader
+from reader import Reader, widen
 
 
 def shift(x, g):
@@ -31,7 +31,7 @@ def main():
     held, held_y = np.concatenate([np.load(data / f"val_{size}lines.npy") for size in ("", "small_")]), np.tile(np.load(data / "val_y.npy"), 2)
     model, rate = Reader(), 1.5e-3
     if len(sys.argv) > 4:  # เรียนต่อจากตัวอ่านเดิม
-        model.load_state_dict(torch.load(sys.argv[4], weights_only=True)["state"])
+        model.load_state_dict(widen(torch.load(sys.argv[4], weights_only=True)["state"], model.state_dict()))
         rate = 5e-4
     print(f"parameters {sum(p.numel() for p in model.parameters()):,}", flush=True)
     opt = torch.optim.AdamW(model.parameters(), lr=rate, weight_decay=.05)

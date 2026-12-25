@@ -6,7 +6,8 @@ import cv2
 import numpy as np
 
 CLASSES = ["transfer_slip", "receipt", "invoice", "tax_invoice", "passbook",
-           "cheque", "bank_statement", "credit_card_statement", "payslip", "withholding_tax"]
+           "cheque", "bank_statement", "credit_card_statement", "payslip", "withholding_tax",
+           "other"]  # "other" คือเอกสารนอก 10 ประเภท หรือภาพที่ไม่ใช่เอกสาร เว็บจะตอบว่าไม่รู้จัก
 
 
 def letterbox(img, size):
