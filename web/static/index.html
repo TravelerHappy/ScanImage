@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanImage: เอกสารนี้คือเอกสารอะไร</title>
+<meta name="description" content="อัปโหลดรูปเอกสารการเงิน เลือกโมเดล แล้วดูว่าเป็นเอกสารประเภทไหน">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <p class="brand">ScanImage</p>
+  <h1>เอกสารนี้คือเอกสารอะไร</h1>
+  <p class="lead">อัปโหลดรูปเอกสารการเงิน 1 รูป เลือกโมเดล แล้วระบบจะบอกว่าเป็นประเภทไหนจาก 10 ประเภท</p>
+</header>
+
+<main>
+  <section class="tray" aria-labelledby="step1">
+    <h2 id="step1">1. รูปเอกสาร</h2>
+    <input type="file" id="file" class="sr" accept="image/jpeg,image/png,image/webp" aria-describedby="privacy filehint">
+    <label for="file" class="drop" id="drop">
+      <span class="empty" id="empty">
+        <svg viewBox="0 0 48 60" width="56" height="70" aria-hidden="true"><path d="M3 3h30l12 12v42H3z"/><path d="M33 3v12h12M12 26h24M12 35h24M12 44h14"/></svg>
+        <strong>เลือกรูป หรือลากรูปมาวางที่นี่</strong>
+        <span id="filehint">JPG, PNG หรือ WebP ไม่เกิน 10 MB</span>
+      </span>
+      <img id="preview" alt="รูปเอกสารที่คุณเลือก" hidden>
+    </label>
+    <div class="trayfoot">
+      <button type="button" class="quiet" id="clear" hidden>เอารูปออก</button>
+      <p id="privacy"><strong>เราไม่เก็บรูปของคุณ</strong> ระบบอ่านรูปในหน่วยความจำแล้วทิ้งทันทีหลังตอบ ไม่บันทึกลงดิสก์และไม่นำไปเทรนต่อ แนะนำให้ปิดชื่อ เลขบัญชี และเลขบัตรก่อนอัปโหลด</p>
+    </div>
+  </section>
+
+  <div class="side">
+    <form id="form">
+      <fieldset>
+        <legend>2. เลือกโมเดล</legend>
+        <div id="models"><p class="muted">กำลังโหลดรายชื่อโมเดล</p></div>
+      </fieldset>
+      <button type="submit" id="go" disabled>ตรวจเอกสาร</button>
+      <p class="why" id="why">เลือกรูปก่อน แล้วจึงกดตรวจ</p>
+    </form>
+
+    <section id="result" aria-live="polite" tabindex="-1" hidden></section>
+  </div>
+</main>
+
+<section class="types" aria-labelledby="types">
+  <h2 id="types">ประเภทที่ระบบรู้จัก</h2>
+  <ul id="classes"></ul>
+  <p class="muted">โมเดลที่เหลือจะช่วยตรวจอยู่เบื้องหลัง ถ้าไม่มีตัวไหนเห็นด้วย หรือรูปดูเป็นเอกสารประเภทอื่น ระบบจะบอกว่าไม่รู้จัก แต่บางรูปที่ไม่ใช่เอกสารใน 10 ประเภทนี้ก็ยังอาจได้คำตอบผิด โมเดลเรียนจากภาพเอกสารจำลอง ผลกับเอกสารจริงจึงอาจคลาดเคลื่อน</p>
+</section>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,97 @@
+{
+ "classes": [
+  {
+   "id": "transfer_slip",
+   "th": "สลิปโอนเงิน",
+   "en": "Transfer slip"
+  },
+  {
+   "id": "receipt",
+   "th": "ใบเสร็จรับเงิน",
+   "en": "Receipt"
+  },
+  {
+   "id": "invoice",
+   "th": "ใบแจ้งหนี้",
+   "en": "Invoice"
+  },
+  {
+   "id": "tax_invoice",
+   "th": "ใบกำกับภาษี",
+   "en": "Tax invoice"
+  },
+  {
+   "id": "passbook",
+   "th": "หน้าสมุดบัญชีธนาคาร",
+   "en": "Passbook page"
+  },
+  {
+   "id": "cheque",
+   "th": "เช็ค",
+   "en": "Cheque"
+  },
+  {
+   "id": "bank_statement",
+   "th": "รายการเดินบัญชี",
+   "en": "Bank statement"
+  },
+  {
+   "id": "credit_card_statement",
+   "th": "ใบแจ้งยอดบัตรเครดิต",
+   "en": "Credit card statement"
+  },
+  {
+   "id": "payslip",
+   "th": "สลิปเงินเดือน",
+   "en": "Payslip"
+  },
+  {
+   "id": "withholding_tax",
+   "th": "หนังสือรับรองหักภาษี ณ ที่จ่าย (50 ทวิ)",
+   "en": "Withholding tax certificate"
+  }
+ ],
+ "orientation_file": "orient.onnx",
+ "stored_size": 1600,
+ "vit_input_size": 224,
+ "models": {
+  "vit": {
+   "name": "ViT ขนาดเล็ก",
+   "file": "vit.onnx",
+   "test_accuracy": 0.927,
+   "unseen_layout_accuracy": 0.884,
+   "ms_per_image": 200.4
+  },
+  "svm_hog": {
+   "name": "SVM + HOG",
+   "file": "svm_hog.joblib",
+   "test_accuracy": 0.861,
+   "unseen_layout_accuracy": 0.726,
+   "ms_per_image": 337.8
+  },
+  "rf_hog": {
+   "name": "Random Forest + HOG",
+   "file": "rf_hog.joblib",
+   "test_accuracy": 0.8,
+   "unseen_layout_accuracy": 0.711,
+   "ms_per_image": 221.8
+  },
+  "lgbm_hog": {
+   "name": "LightGBM + HOG",
+   "file": "lgbm_hog.joblib",
+   "test_accuracy": 0.865,
+   "unseen_layout_accuracy": 0.709,
+   "ms_per_image": 265.2
+  }
+ },
+ "scores_note": "วัดจากภาพสังเคราะห์เท่านั้น ยังไม่เคยวัดกับเอกสารจริง",
+ "versions": {
+  "numpy": "2.5.5",
+  "opencv-python-headless": "5.1.0.95",
+  "scikit-image": "0.26.0",
+  "scikit-learn": "1.10.0",
+  "onnxruntime": "1.32.0",
+  "joblib": "1.6.0",
+  "lightgbm": "4.7.0"
+ }
+}

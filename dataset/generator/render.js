@@ -1,0 +1,51 @@
+// Step 1: draw clean documents. usage: node render.js <outDir> [--train N] [--other N] [--types a,b] [--round 4]
+// --round 5 draws round5.js: more statements, two-title documents and the group "other", with its own number of images per type.
+// --round 6 draws round6.js the same way: titles on dark bands, blank forms and passbook pages, for training only.
+// Without --round it draws the round 3 set. With --round 4 it draws the additional layouts, watermarks and stamps in round4.js.
+const fs = require('fs'), path = require('path');
+const { chromium } = require('playwright');
+const types = require('./types'), { context, FONTS, HAND } = require('./lib'), { MONO } = require('./varied');
+const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; };
+const out = process.argv[2];
+const round = arg('round', '3'), { withOverlay } = require('./round4');
+const R = round === '3' ? null : require(`./round${round}`), prefix = R ? `r${round}` : '';
+const names = arg('types', Object.keys(R && R.COUNTS ? R.LAYOUTS : types).join(',')).split(',');
+
+const jobs = [];
+for (const t of names) for (const [split, n] of ['train', 'val', 'test', 'test_unseen_layout'].map((s, i) => [s, arg(i ? 'other' : 'train', R && R.COUNTS ? R.COUNTS[t][i] : i ? 100 : 1200)])) {
+  if (R) {
+    const k = R.LAYOUTS[t].train.length;
+    for (let i = 0; i < n; i++) jobs.push({ t, split, i, layout: split === 'test_unseen_layout' ? `U${round}` : `R${round}${i % k}` });
+    continue;
+  }
+  const k = types[t].layouts.length;
+  // 7 of every 10 images use the randomly composed layout (V); the rest use the fixed ones. The last fixed layout is only for testing.
+  for (let i = 0; i < n; i++) jobs.push({ t, split, i, layout: split === 'test_unseen_layout' ? k - 1 : i % 10 < 7 ? 'V' : i % (k - 1) });
+}
+const face = (f) => ['Regular', 'Bold'].filter((w) => fs.existsSync(`${__dirname}/fonts/${f}-${w}.ttf`)).map((w) => `@font-face{font-family:${f};font-weight:${w === 'Bold' ? 700 : 400};src:url(data:font/ttf;base64,${fs.readFileSync(`${__dirname}/fonts/${f}-${w}.ttf`).toString('base64')})}`).join('');
+const css = [...FONTS, ...HAND, ...MONO].map(face).join('') + `*{box-sizing:border-box}body{margin:0;color:#222;line-height:1.5}.doc{overflow:hidden}.row{display:flex;justify-content:space-between;gap:14px}.g{color:#666}.s{font-size:.86em}.n{text-align:right;white-space:nowrap}h1{margin:6px 0;line-height:1.3}table{width:100%;border-collapse:collapse}th,td{text-align:left}th.n,td.n{text-align:right}.box{border:1px solid #999;padding:12px 16px}`;
+
+(async () => {
+  for (const t of names) for (const s of ['train', 'val', 'test', 'test_unseen_layout']) fs.mkdirSync(path.join(out, s, t), { recursive: true });
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  let next = 0;
+  const worker = async () => {
+    const page = await browser.newPage({ viewport: { width: 1320, height: 1500 } });
+    await page.setContent(`<style>${css}</style><div id="root"></div>`);
+    await page.evaluate((fs_) => Promise.all(fs_.flatMap((f) => [document.fonts.load(`16px ${f}`, 'กA'), document.fonts.load(`700 16px ${f}`, 'กA')])), [...FONTS, ...HAND, ...MONO]);
+    while (next < jobs.length) {
+      const j = jobs[next++];
+      const x = context(`${R ? prefix + '/' : ''}${j.t}/${j.split}/${j.i}`);
+      let html;
+      if (R) {
+        const unseen = j.layout === `U${round}`, set = R.LAYOUTS[j.t];
+        html = withOverlay(x, (unseen ? set.unseen : set.train[+j.layout.slice(2)])(x), unseen);
+      } else html = (j.layout === 'V' ? types[j.t].varied : types[j.t].layouts[j.layout])(x);
+      const box = await page.evaluate(([h, f, s]) => { const e = document.getElementById('root'); e.style.cssText = `font-family:${f};font-size:${s}px`; e.innerHTML = h; const b = e.firstElementChild.getBoundingClientRect(); return { width: b.width, height: Math.min(b.height, 2000) }; }, [html, x.font, x.fs]);
+      await page.screenshot({ path: path.join(out, j.split, j.t, `${R ? prefix + '_' : ''}${String(j.i).padStart(4, '0')}_L${j.layout}.jpg`), type: 'jpeg', quality: 92, clip: { x: 0, y: 0, ...box }, fullPage: true });
+      if (next % 1000 === 0) console.log(next, '/', jobs.length);
+    }
+  };
+  await Promise.all([1, 2, 3, 4].map(worker));
+  await browser.close();
+})();

@@ -1,0 +1,20 @@
+# ชุดภาพใหญ่เกินขีดจำกัดของ GitHub เก็บไว้ในเครื่องเท่านั้น
+dataset/financial-documents/
+dataset/generator/clean/
+dataset/generator/financial-documents/
+*.zip
+
+# รูปเอกสารจริง ห้ามขึ้น GitHub
+real-photos/
+
+# ไฟล์ที่เครื่องมือสร้างขึ้นเอง
+node_modules/
+__pycache__/
+.venv/
+
+# ไฟล์ชั่วคราวตอนเทรน ViT
+training/runs/
+
+# ภาพที่เตรียมไว้สำหรับเทรน สร้างใหม่ได้
+training/prep/
+dataset/generator/titles/
