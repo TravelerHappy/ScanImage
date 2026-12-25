@@ -10,7 +10,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import app as web  # noqa: E402
-from predictor import CLASSES, Model, level  # noqa: E402
+from predictor import CLASSES, OTHER, Model, level  # noqa: E402
 
 
 @pytest.fixture
@@ -35,8 +35,8 @@ def seen(monkeypatch):
 
 
 def sure_of(index, top):
-    rest = (1 - top) / 9
-    return [rest] * index + [top] + [rest] * (9 - index)
+    rest = (1 - top) / 10
+    return [rest] * index + [top] + [rest] * (10 - index)
 
 
 def _missing():
@@ -60,7 +60,7 @@ def test_answer_is_sorted_and_complete(seen):
     body = send(picture()).json()
     assert body["predictions"][0]["id"] == "tax_invoice"
     assert len(body["predictions"]) == len(CLASSES) == 10
-    assert sum(p["probability"] for p in body["predictions"]) == pytest.approx(1)
+    assert sum(p["probability"] for p in body["predictions"]) == pytest.approx(1 - 0.09 / 10)  # ที่เหลือคือ "เอกสารอื่น"
     assert body["level"] == "clear"
 
 
@@ -83,16 +83,29 @@ def test_level(top, others, expected):
 
 
 @pytest.mark.parametrize("chosen, vit_top, expected", [
-    ("svm_hog", 0.9, "unknown"), ("rf_hog", 0.9, "unknown"), ("svm_hog", 0.6, "unsure"), ("rf_hog", 0.6, "unsure"),
+    ("svm_hog", 0.9, "unknown"), ("rf_hog", 0.9, "unknown"), ("lgbm_hog", 0.9, "unknown"), ("svm_hog", 0.6, "unsure"), ("rf_hog", 0.6, "unsure"),
 ])
-def test_svm_and_forest_agreeing_is_weak_when_vit_is_sure_of_another(chosen, vit_top, expected):
-    answers = {"vit": sure_of(1, vit_top), "svm_hog": sure_of(3, 0.8), "rf_hog": sure_of(3, 0.8)}
+def test_hog_models_agreeing_is_weak_when_vit_is_sure_of_another(chosen, vit_top, expected):
+    answers = {"vit": sure_of(1, vit_top), "svm_hog": sure_of(3, 0.8), "rf_hog": sure_of(3, 0.8), "lgbm_hog": sure_of(3, 0.8)}
     assert level(answers, chosen, 0.5) == expected
 
 
 def test_vit_and_one_other_agreeing_is_still_unsure():
-    answers = {"vit": sure_of(3, 0.9), "svm_hog": sure_of(3, 0.8), "rf_hog": sure_of(5, 0.9)}
+    answers = {"vit": sure_of(3, 0.9), "svm_hog": sure_of(3, 0.8), "rf_hog": sure_of(5, 0.9), "lgbm_hog": sure_of(5, 0.9)}
     assert level(answers, "vit", 0.5) == level(answers, "svm_hog", 0.5) == "unsure"
+
+
+@pytest.mark.parametrize("others", [[OTHER, OTHER], [OTHER, 3], [3, 3]])
+def test_other_documents_are_always_unknown(others):
+    answers = {"vit": sure_of(OTHER, 0.95), **{f"other{n}": sure_of(i, 0.9) for n, i in enumerate(others)}}
+    assert level(answers, "vit", 0.5) == "unknown"
+
+
+def test_other_is_never_shown_as_a_type(seen, monkeypatch):
+    monkeypatch.setattr(web.models["fake"].classifier, "answer", lambda image: sure_of(OTHER, 0.9))
+    body = send(picture()).json()
+    assert body["level"] == "unknown"
+    assert {p["id"] for p in body["predictions"]} == {c["id"] for c in CLASSES} and len(CLASSES) == 10
 
 
 def test_phone_rotation_is_applied(seen):
@@ -146,8 +159,8 @@ def test_image_never_touches_disk_or_log(seen, monkeypatch, caplog):
 
 
 def test_every_real_model_loads_and_answers():
-    """ใช้โมเดลจริง: ต้องโหลดได้ครบ และตอบความน่าจะเป็นที่รวมกันได้ 1"""
+    """ใช้โมเดลจริง: ต้องโหลดได้ครบ และ 10 ประเภทรวมกันได้ไม่เกิน 1 (ส่วนที่เหลือคือ "เอกสารอื่น")"""
     for name, model in web.models.items():
         assert model.ready, name
         body = send(picture((300, 500)), name).json()
-        assert sum(p["probability"] for p in body["predictions"]) == pytest.approx(1, abs=1e-3)
+        assert 0 <= sum(p["probability"] for p in body["predictions"]) <= 1.001

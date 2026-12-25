@@ -1,7 +1,8 @@
 """หาเกณฑ์ความมั่นใจของแต่ละโมเดล จากชุด val เท่านั้น แล้วบันทึกลง thresholds.json
 
 เว็บบอกว่า "ไม่รู้จัก" เมื่อไม่มีโมเดลอื่นยืนยันคำตอบ (ดูกฎใน level ของ predictor.py) หรือเมื่อมั่นใจต่ำกว่าเกณฑ์นี้
-เกณฑ์คือค่าสูงสุดที่ทำให้ "ไม่รู้จัก" ขึ้นเพิ่มจากกรณีแรกไม่เกิน 1% ของภาพ เพราะถ้าเตือนบ่อยเกินไป ผู้ใช้จะไม่เชื่อเว็บ
+เกณฑ์คือค่าสูงสุดที่ทำให้ "ไม่รู้จัก" ขึ้นเพิ่มจากกรณีแรกไม่เกิน 1% ของภาพใน 10 ประเภท เพราะถ้าเตือนบ่อยเกินไป ผู้ใช้จะไม่เชื่อเว็บ
+ภาพเอกสารอื่นใช้ดูอย่างเดียวว่าเว็บบอกว่าไม่รู้จักได้กี่ภาพ ไม่ได้ใช้เลือกเกณฑ์
 ใช้: python web/set_thresholds.py dataset/financial-documents
 """
 import json
@@ -13,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from predictor import MODELS_DIR, SUMMARIES, THRESHOLDS, level  # noqa: F401  เพิ่ม training/ ให้ import ได้
+from predictor import MODELS_DIR, OTHER, SUMMARIES, THRESHOLDS, level  # noqa: F401  เพิ่ม training/ ให้ import ได้
 from common import CLASSES, read_rows
 from predict import Classifier
 
@@ -51,6 +52,8 @@ if __name__ == "__main__":
     right = np.array([CLASSES.index(r["label"]) for r in rows])
     with ProcessPoolExecutor(os.cpu_count()) as pool:
         answers = np.array(list(pool.map(look, [data / r["file"] for r in rows], chunksize=10)))
+    outside = answers[right == OTHER]
+    answers, right = answers[right != OTHER], right[right != OTHER]
     result = {}
     for i, name in enumerate(NAMES):
         result[name] = choose(answers, name)
@@ -60,4 +63,6 @@ if __name__ == "__main__":
         for x in ("clear", "unsure", "unknown"):
             m = got == x
             print(f"  {x}: {m.mean():.1%} ของภาพ | ถูก {ok[m].mean():.1%} | ผิดคิดเป็น {(m & ~ok).mean():.1%} ของทั้งหมด")
+        if len(outside):
+            print(f"  เอกสารอื่นที่ขึ้นว่าไม่รู้จัก: {(levels(outside, name, result[name]) == 'unknown').mean():.1%} จาก {len(outside)} ภาพ")
     THRESHOLDS.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")

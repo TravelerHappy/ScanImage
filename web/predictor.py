@@ -1,7 +1,8 @@
-"""โหลดโมเดลทั้ง 3 ตัว และให้เว็บเรียกใช้แบบเดียวกันหมด
+"""โหลดโมเดลทั้ง 4 ตัว และให้เว็บเรียกใช้แบบเดียวกันหมด
 
-ทุกโมเดลมี prepare(รูป RGB) และ answer(ผลของ prepare) ที่คืนความน่าจะเป็น 10 ค่า เรียงตาม CLASSES
-prepare เหมือนกันทุกโมเดล จึงทำครั้งเดียวแล้วให้ทั้ง 3 โมเดลตอบต่อได้
+ทุกโมเดลมี prepare(รูป RGB) และ answer(ผลของ prepare) ที่คืนความน่าจะเป็น 11 ค่า เรียงตาม CLASSES
+ค่าสุดท้ายคือ "เอกสารอื่น" ซึ่งไม่ใช่ประเภทที่ให้ผู้ใช้เห็น เว็บจะบอกว่าไม่รู้จักแทน
+prepare เหมือนกันทุกโมเดล จึงทำครั้งเดียวแล้วให้ทุกโมเดลตอบต่อได้
 โมเดลที่โหลดไม่ได้จะมี ready เป็น False และเว็บจะไม่ให้เลือก
 """
 import json
@@ -20,10 +21,12 @@ SUMMARIES = {
     "vit": "แบ่งรูปเป็นช่องเล็ก ๆ แล้วดูว่าแต่ละช่องสัมพันธ์กันอย่างไร",
     "svm_hog": "สรุปทิศทางของเส้นในรูปเป็นตัวเลข แล้วหาเส้นแบ่งระหว่างประเภท",
     "rf_hog": "ใช้ตัวเลขจาก HOG เหมือน SVM แต่ให้ต้นไม้ตัดสินใจหลายต้นช่วยกันโหวต",
+    "lgbm_hog": "ใช้ตัวเลขจาก HOG เหมือนกัน แต่ต้นไม้แต่ละต้นคอยแก้ข้อผิดพลาดของต้นก่อนหน้า",
 }
 
 INFO = json.loads((MODELS_DIR / "models.json").read_text(encoding="utf-8"))
 CLASSES = INFO["classes"]
+OTHER = len(CLASSES)  # ตำแหน่งของคำตอบ "เอกสารอื่น"
 log = logging.getLogger("scanimage")
 
 
@@ -48,18 +51,19 @@ def ask_all(models, chosen, image):
     return answers[chosen.id], level(answers, chosen.id, chosen.threshold)
 
 
-# SVM กับ Random Forest ใช้ HOG เหมือนกันจึงมักผิดเหมือนกัน ในชุด val ถ้าเห็นตรงกันแค่สองตัวนี้ จะถูกแค่ 26%
-# ถ้า ViT ตอบต่างออกไปและมั่นใจตั้งแต่ค่านี้ขึ้นไป จึงไม่นับว่ามีโมเดลอื่นยืนยันคำตอบ (เลือกค่าจากชุด val)
+# SVM, Random Forest และ LightGBM ใช้ HOG เหมือนกันจึงมักผิดตามกัน การที่สามตัวนี้เห็นตรงกันจึงเป็นหลักฐานที่อ่อน
+# ถ้า ViT ตอบต่างออกไปและมั่นใจตั้งแต่ค่านี้ขึ้นไป จะไม่นับว่ามีโมเดลอื่นยืนยันคำตอบ (เลือกค่าจากชุด val)
 SURE_VIT = 0.70
 
 
 def level(answers, chosen, threshold):
     """answers คือ {ชื่อโมเดล: ความน่าจะเป็น}
-    clear ทุกโมเดลตอบตรงกัน, unsure เห็นด้วยแค่บางตัว, unknown ไม่มีตัวไหนยืนยันหรือมั่นใจต่ำกว่าเกณฑ์"""
+    clear ทุกโมเดลตอบตรงกัน, unsure เห็นด้วยแค่บางตัว
+    unknown ตอบว่าเป็นเอกสารอื่น ไม่มีตัวไหนยืนยัน หรือมั่นใจต่ำกว่าเกณฑ์"""
     tops = {name: max(range(len(a)), key=lambda i: a[i]) for name, a in answers.items()}
     top, others = tops[chosen], [name for name in answers if name != chosen]
     agree = [name for name in others if tops[name] == top]
-    if answers[chosen][top] < threshold or (others and not agree):
+    if top == OTHER or answers[chosen][top] < threshold or (others and not agree):
         return "unknown"
     if len(agree) == len(others):
         return "clear"
