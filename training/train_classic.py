@@ -206,7 +206,7 @@ def main():
                 return -np.log(p[:, range(len(vy)), vy] + 1e-12).mean()
             model.heat = float(minimize_scalar(loss, bounds=(.01, 2 if name == "svm_hog" else 10), method="bounded").x)
         ok = (parts(model.predict_proba).sum(1).argmax(-1) == vy).mean(1)  # เฉลี่ยภาพกระดาษกับภาพเต็ม
-        joblib.dump({"model": model, "reader": reader, "words": words, "hog": HOG_CONFIG, "title_scale": TITLE_SCALE, "val": float(ok.mean())}, out / f"{name}.joblib", compress=("xz", 3))
+        joblib.dump({"model": model, "reader": reader, "words": words, "hog": HOG_CONFIG, "title_scale": TITLE_SCALE, "val": float(ok.mean())}, out / f"{name}.joblib", compress=("xz", 9 if name == "rf_hog" else 3))  # ไฟล์ใน GitHub ต้องไม่เกิน 100 MB
         print(f"{name} images {len(ty)} val {ok[0]:.4f} small images {ok[1]:.4f} time {time.time() - t:.0f}s size {(out / f'{name}.joblib').stat().st_size / 1e6:.0f} MB", flush=True)
 
 

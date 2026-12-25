@@ -1,5 +1,5 @@
 """แปลง ViT ที่เทรนแล้วเป็น ONNX เพื่อให้เว็บใช้ onnxruntime ได้โดยไม่ต้องติดตั้ง PyTorch
-ใช้: python export_onnx.py <โฟลเดอร์ที่มี vit.pt หรือ orient.pt> <โฟลเดอร์ปลายทาง>"""
+ใช้: python export_onnx.py <โฟลเดอร์ที่มี vit.pt, orient.pt หรือ finder.pt> <โฟลเดอร์ปลายทาง>"""
 import sys
 from pathlib import Path
 
@@ -8,6 +8,7 @@ import onnx
 import onnxruntime
 import torch
 
+from finder import SIZE, Finder
 from lines import COUNT, LINE_H, LINE_W
 from reader import Reader
 from vit import PAGE, ViT
@@ -20,6 +21,8 @@ def export(source, target, kind):
     model.eval()
     if kind is ViT:
         inputs = {"page": torch.rand(1, 3, *PAGE) * 2 - 1, "lines": torch.rand(1, COUNT, LINE_H, LINE_W)}
+    elif kind is Finder:
+        inputs = {"image": torch.rand(1, SIZE, SIZE, 3)}
     else:  # ตัวดูทิศ รับทุกบรรทัดจากทั้ง 4 ทิศพร้อมกัน
         inputs = {"lines": torch.rand(4 * COUNT, LINE_H, LINE_W)}
     torch.onnx.export(model, tuple(inputs.values()), str(target), input_names=list(inputs), output_names=["logits"], dynamo=True, external_data=False)
@@ -32,6 +35,6 @@ def export(source, target, kind):
 
 
 if __name__ == "__main__":
-    for name, kind in (("vit", ViT), ("orient", Reader)):
+    for name, kind in (("vit", ViT), ("orient", Reader), ("finder", Finder)):
         if (Path(sys.argv[1]) / f"{name}.pt").exists():
             export(Path(sys.argv[1]) / f"{name}.pt", Path(sys.argv[2]) / f"{name}.onnx", kind)

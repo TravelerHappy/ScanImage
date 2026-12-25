@@ -14,15 +14,20 @@ from torch.nn import functional as F
 from common import read_rows
 from lines import text_lines
 from orient import SEEN, decide, scores, turn
-from paper import straighten
+from paper import Paper
 from pipeline import shrink
 from reader import Reader
 from train_reader import shift
 
 
+finder = None
+
+
 def four_ways(path):
+    global finder
     cv2.setNumThreads(1)
-    img = straighten(shrink(cv2.imread(path)))
+    finder = finder or Paper()
+    img = finder.straighten(shrink(cv2.imread(path)))
     return np.stack([text_lines(turn(img, a)) for a in range(4)])
 
 
