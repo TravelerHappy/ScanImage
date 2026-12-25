@@ -14,7 +14,7 @@ from pipeline import PAGE_SIZE, STORED_SIZE, clean, page  # noqa: F401
 
 MODELS = ("vit", "svm_hog", "rf_hog", "lgbm_hog")
 # ตอบว่า "เอกสารอื่น" เฉพาะเมื่อมั่นใจตั้งแต่ค่านี้ขึ้นไป ไม่อย่างนั้นเอกสารใน 10 ประเภทจะถูกปฏิเสธโดยไม่จำเป็น (เลือกค่าจากชุด val)
-SURE_OTHER = {"vit": 0.0, "svm_hog": 0.0, "rf_hog": 0.0, "lgbm_hog": 0.0}
+SURE_OTHER = {"vit": 0.0, "svm_hog": 0.66, "rf_hog": 0.34, "lgbm_hog": 0.54}
 
 
 def to_bgr(pil_image):
@@ -70,7 +70,7 @@ class Classifier:
         return self.model.predict_proba(join(hogs, np.repeat(text, len(views), 0), self.scale)).mean(0)
 
     def predict_proba(self, pil_image):
-        """คืนค่าความน่าจะเป็น 11 ตัว เรียงตาม CLASSES ตัวสุดท้ายคือ "เอกสารอื่น""""
+        """คืนค่าความน่าจะเป็น 11 ตัว เรียงตาม CLASSES ตัวสุดท้ายคือเอกสารอื่น"""
         return self.answer(*self.prepare(pil_image))
 
     def predict(self, pil_image):

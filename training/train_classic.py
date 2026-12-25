@@ -64,7 +64,7 @@ def reader_model(name):
         return sure(make_pipeline(pca(80), SVC(C=10, gamma="scale")), 3)
     if name == "lgbm_hog":
         return make_pipeline(make_union(LinearDiscriminantAnalysis(), pca(60)), boost(200, .08, 15, 50))
-    return make_pipeline(make_union(LinearDiscriminantAnalysis(), pca(60)), forest(150, 5))
+    return make_pipeline(make_union(LinearDiscriminantAnalysis(), pca(60)), forest(100, 5))
 
 
 def words_model(name):
@@ -115,11 +115,12 @@ def line_hogs(lines, file=None):
     return np.load(file, mmap_mode="r")
 
 
-def apply(score, model, hogs, empty, rows=None, step=250):
-    """ให้คะแนนเฉพาะแถวที่เลือก แต่ละคอร์อ่าน HOG จากไฟล์ทีละส่วน จึงไม่ต้องโหลดทั้งหมดเข้าหน่วยความจำ"""
+def apply(score, model, hogs, empty, rows=None, step=250, name=None):
+    """ให้คะแนนเฉพาะแถวที่เลือก แต่ละคอร์อ่าน HOG จากไฟล์ทีละส่วน จึงไม่ต้องโหลดทั้งหมดเข้าหน่วยความจำ
+    Random Forest มีขนาดใหญ่ ถ้าทำสำเนาให้ทุกคอร์หน่วยความจำจะเต็ม จึงใช้โมเดลตัวเดียวร่วมกัน"""
     rows = np.arange(len(hogs)) if rows is None else rows
     part = lambda r: score(model, np.asarray(hogs[r], np.float32), empty[r])
-    out = np.concatenate(Parallel(-1)(delayed(part)(rows[i:i + step]) for i in range(0, len(rows), step)))
+    out = np.concatenate(Parallel(-1, prefer="threads" if name == "rf_hog" else None)(delayed(part)(rows[i:i + step]) for i in range(0, len(rows), step)))
     get_reusable_executor().shutdown()  # คืนหน่วยความจำของคอร์ช่วยก่อนเทรนส่วนถัดไป
     return out
 
@@ -154,7 +155,7 @@ def fit_words(name, hogs, empty, y):
         models.append(small(words_model(name).fit(x, np.concatenate(labels))))
         del x
         for k in range(len(hogs)):
-            out[k][other] = apply(word_scores, [models[-1]], hogs[k], empty[k], other)
+            out[k][other] = apply(word_scores, [models[-1]], hogs[k], empty[k], other, name=name)
     print(f"{name} type from words alone {[round(float((v[:, :len(CLASSES)].argmax(1) == y).mean()), 3) for v in out]} time {time.time() - t:.0f}s", flush=True)
     return models, out
 
@@ -184,8 +185,8 @@ def main():
         if not saved.exists():
             reader = fit_reader(name, data)
             words, seen = fit_words(name, hogs, empty, y)
-            joblib.dump((reader, words, [np.hstack([apply(title_scores, reader, h, e), s]) for h, e, s in zip(hogs, empty, seen)],
-                         [np.hstack([apply(title_scores, reader, h, e), apply(word_scores, words, h, e)]) for h, e in zip(vhogs, vempty)]), saved)
+            joblib.dump((reader, words, [np.hstack([apply(title_scores, reader, h, e, name=name), s]) for h, e, s in zip(hogs, empty, seen)],
+                         [np.hstack([apply(title_scores, reader, h, e, name=name), apply(word_scores, words, h, e, name=name)]) for h, e in zip(vhogs, vempty)]), saved)
         reader, words, text, vtext = joblib.load(saved)
         t, model = time.time(), page_model(name, width)
         model.fit(np.concatenate([join(p.reshape(-1, width), np.repeat(s, p.shape[1], 0), TITLE_SCALE) for p, s in zip(pages, text)]), ty)
