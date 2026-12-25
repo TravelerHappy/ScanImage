@@ -30,6 +30,9 @@ from hog_features import HOG_CONFIG, TITLE_SCALE, SureBoost, SureSVM, join, line
 WORD_LINES = {"svm_hog": 30000, "rf_hog": 200000, "lgbm_hog": 200000}  # จำนวนบรรทัดที่ตัวอ่านคำแต่ละตัวเรียน SVM ช้าลงเร็วมากเมื่อภาพเยอะ
 
 
+TITLE_LINES = {"svm_hog": 25000}  # จำนวนชื่อเอกสารที่ตัวอ่านชื่อเรียน โมเดลอื่นใช้ครบ
+
+
 def pca(n):
     return PCA(n, svd_solver="randomized", random_state=0)
 
@@ -125,6 +128,7 @@ def fit_reader(name, data):
     d, t = np.load(data / "lines.npz"), time.time()
     n, g, y = int(d["train"]), np.random.default_rng(0), d["y"]
     titles, rest = np.flatnonzero(y[:n] > 0), np.flatnonzero(y[:n] == 0)
+    titles = np.sort(g.permutation(titles)[:TITLE_LINES.get(name)])
     use, x = np.concatenate([titles, g.permutation(rest)[:len(titles)]]), d["x"]
     model = reader_model(name).fit(line_hogs(x[use]), y[use])
     ok, hy = model.predict(line_hogs(x[n:])) == y[n:], y[n:]

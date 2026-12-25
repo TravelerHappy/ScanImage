@@ -105,7 +105,7 @@ ViT เรียนจำนวนครั้งเท่ากันทุก�
 
     pip install -r requirements.txt
     python prepare.py <financial-documents> prep
-    python prepare_lines.py <titles> <financial-documents> prep
+    python prepare_lines.py <titles> prep
     python train_classic.py prep ../models
     python train_reader.py prep runs 22
     python train_vit.py prep runs

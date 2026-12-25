@@ -1,5 +1,5 @@
 """เตรียมบรรทัดตัวหนังสือพร้อมคำตอบ ไว้ฝึกให้โมเดลอ่านชื่อเอกสาร
-ใช้: python prepare_lines.py <โฟลเดอร์จาก titles.js> <โฟลเดอร์ financial-documents> <โฟลเดอร์เก็บผล>
+ใช้: python prepare_lines.py <โฟลเดอร์จาก titles.js> <โฟลเดอร์จาก prepare.py>
 คำตอบ 0 คือไม่ใช่ชื่อเอกสาร (ชื่อบริษัท ที่อยู่ ตัวเลข) คำตอบ 1 ขึ้นไปคือประเภทเอกสารตาม TITLES โดย other คือชื่อของเอกสารที่อยู่นอก 10 ประเภท"""
 import csv
 import sys
@@ -9,12 +9,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from common import read_rows
-from lines import cut, find_lines, too_long
-from paper import straighten
-from pipeline import shrink
+from common import CLASSES
+from lines import COUNT, cut, find_lines, too_long
 
 TITLES = ["invoice", "tax_invoice", "bank_statement", "credit_card_statement", "payslip", "receipt", "transfer_slip", "withholding_tax", "other"]
+BODY_LINES = 100000
 
 
 def titled(job):
@@ -58,14 +57,21 @@ def titled(job):
     return res
 
 
-def untitled(path):
-    """เอกสารประเภทที่ไม่อยู่ใน TITLES ทุกบรรทัดจึงตอบว่าไม่ใช่"""
-    cv2.setNumThreads(1)
-    ink, boxes, _ = find_lines(straighten(shrink(cv2.imread(path))))
-    return [(cut(ink, b), 0) for b in boxes] + [(cut(ink, b, whole=True), 0) for b in boxes[:3] if too_long(b)]
+def body_lines(out, count):
+    """บรรทัดในเนื้อหาของเอกสารเต็มหน้า ซึ่งไม่ใช่ชื่อเอกสาร ถ้าไม่มีส่วนนี้ โมเดลจะเห็นแต่หัวกระดาษแล้วเดาว่าเนื้อหาเป็นชื่อของเอกสารอื่น
+    ใช้บรรทัดที่ไม่ใช่ตัวใหญ่สุดของทุกประเภท และใช้ทุกบรรทัดของประเภทที่ไม่มีชื่อเอกสาร (สมุดบัญชีและเช็ค)"""
+    g, y, found = np.random.default_rng(0), np.load(out / "train_y.npy"), []
+    slot, untitled = np.arange(COUNT), np.array([c not in TITLES for c in CLASSES])[y]
+    for size in ("", "small_"):
+        lines = np.load(out / f"train_{size}lines.npy", mmap_mode="r")
+        doc, line = np.nonzero((((slot >= 4) & (slot < COUNT - 3)) | untitled[:, None]) & np.stack([v.any((1, 2)) for v in lines]))
+        pick = np.sort(g.permutation(len(doc))[:count // 2])
+        found += [lines[d, k] for d, k in zip(doc[pick], line[pick])]
+    return np.stack(found)
 
 
-def main(titles, data, out):
+def main(titles, out):
+    out = Path(out)
     with open(Path(titles) / "titles.csv", newline="") as fh:
         rows = list(csv.DictReader(fh))
     files = {}
@@ -73,15 +79,17 @@ def main(titles, data, out):
         files.setdefault(r["file"], []).append(([int(r[k]) for k in ("x0", "y0", "x1", "y1")], r["label"], r["whole"]))
     jobs = [(i, str(Path(titles) / f), t) for i, (f, t) in enumerate(files.items())]
     np.random.default_rng(0).shuffle(jobs := np.array(jobs, dtype=object))
-    other = [str(Path(data) / r["file"]) for r in read_rows(data, "train") if r["label"] not in TITLES][::2]
     with ProcessPoolExecutor() as pool:
         found = [v for res in pool.map(titled, jobs, chunksize=64) for v in res]
-        extra = [v for res in pool.map(untitled, other, chunksize=16) for v in res]
     n = len(found) - len(found) // 12  # ท้ายชุดเก็บไว้วัดผล
-    x, y = np.stack([v[0] for v in found[:n] + extra + found[n:]]), np.array([v[1] for v in found[:n] + extra + found[n:]])
-    np.savez(Path(out) / "lines.npz", x=x, y=y, train=n + len(extra))
+    g = np.random.default_rng(1)
+    keep = [v for v in found[:n] if v[1] or g.random() < .5]  # บรรทัดอื่นบนหัวกระดาษมีเยอะเกินพอ
+    body = body_lines(out, BODY_LINES)
+    x = np.concatenate([np.stack([v[0] for v in keep]), body, np.stack([v[0] for v in found[n:]])])
+    y = np.array([v[1] for v in keep] + [0] * len(body) + [v[1] for v in found[n:]])
+    np.savez(out / "lines.npz", x=x, y=y, train=len(keep) + len(body))
     print("lines", len(y), "titles found", f"{(y > 0).sum() / len(files):.2f}", np.bincount(y))
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:3])
