@@ -27,10 +27,10 @@ from sklearn.svm import SVC
 from common import CLASSES
 from hog_features import HOG_CONFIG, TITLE_SCALE, SureBoost, SureSVM, join, line_hog, title_scores, word_scores
 
-WORD_LINES = {"svm_hog": 30000, "rf_hog": 200000, "lgbm_hog": 200000}  # จำนวนบรรทัดที่ตัวอ่านคำแต่ละตัวเรียน SVM ช้าลงเร็วมากเมื่อภาพเยอะ
+WORD_LINES = {"svm_hog": 30000, "rf_hog": 140000, "lgbm_hog": 200000}  # จำนวนบรรทัดที่ตัวอ่านคำแต่ละตัวเรียน SVM ช้าลงเร็วมากเมื่อภาพเยอะ ส่วน Random Forest ใช้หน่วยความจำมากที่สุด
 
 
-TITLE_LINES = {"svm_hog": 25000}  # จำนวนชื่อเอกสารที่ตัวอ่านชื่อเรียน โมเดลอื่นใช้ครบ
+TITLE_LINES = {"svm_hog": 25000, "rf_hog": 80000, "lgbm_hog": 80000}  # จำนวนชื่อเอกสารที่ตัวอ่านชื่อเรียน มากกว่านี้หน่วยความจำ 16 GB ไม่พอ
 
 
 def pca(n):
@@ -129,10 +129,12 @@ def fit_reader(name, data):
     d, t = np.load(data / "lines.npz"), time.time()
     n, g, y = int(d["train"]), np.random.default_rng(0), d["y"]
     titles, rest = np.flatnonzero(y[:n] > 0), np.flatnonzero(y[:n] == 0)
-    titles = np.sort(g.permutation(titles)[:TITLE_LINES.get(name)])
+    titles = np.sort(g.permutation(titles)[:TITLE_LINES[name]])
     use, x = np.concatenate([titles, g.permutation(rest)[:len(titles)]]), d["x"]
-    model = reader_model(name).fit(line_hogs(x[use]), y[use])
-    ok, hy = model.predict(line_hogs(x[n:])) == y[n:], y[n:]
+    seen, held = x[use], x[n:].copy()
+    del x
+    model = reader_model(name).fit(line_hogs(seen), y[use])
+    ok, hy = model.predict(line_hogs(held)) == y[n:], y[n:]
     print(f"{name} titles {ok[hy > 0].mean():.3f} other lines {ok[hy == 0].mean():.3f} time {time.time() - t:.0f}s", flush=True)
     return small(model)
 

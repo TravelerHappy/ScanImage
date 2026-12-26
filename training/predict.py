@@ -8,14 +8,14 @@ import cv2
 import numpy as np
 
 from common import CLASSES
-from hog_features import features, join, line_hog, title_scores, word_scores
+from hog_features import features, join, line_hog, quick, title_scores, word_scores
 from orient import Upright
 from paper import Paper
 from pipeline import PAGE_SIZE, STORED_SIZE, clean, page, views  # noqa: F401
 
 MODELS = ("vit", "svm_hog", "rf_hog", "lgbm_hog")
 # ตอบว่า "เอกสารอื่น" เฉพาะเมื่อมั่นใจตั้งแต่ค่านี้ขึ้นไป ไม่อย่างนั้นเอกสารใน 10 ประเภทจะถูกปฏิเสธโดยไม่จำเป็น (เลือกค่าจากชุด val)
-SURE_OTHER = {"vit": 0.0, "svm_hog": 0.62, "rf_hog": 0.30, "lgbm_hog": 0.50}
+SURE_OTHER = {"vit": 0.0, "svm_hog": 0.54, "rf_hog": 0.26, "lgbm_hog": 0.38}
 
 
 def to_bgr(pil_image):
@@ -44,6 +44,8 @@ class Classifier:
             import joblib
             c = joblib.load(Path(folder) / f"{name}.joblib")
             self.model, self.reader, self.words, self.hog, self.scale = c["model"], c["reader"], c["words"], c["hog"], c["title_scale"]
+            if name == "svm_hog":
+                quick([self.model, self.reader, *self.words])
         else:
             raise ValueError(f"ไม่รู้จักโมเดล {name}")
 
