@@ -15,8 +15,8 @@ THAI = ["สลิปโอนเงิน", "ใบเสร็จรับเ�
         "รายการเดินบัญชี", "ใบแจ้งยอดบัตรเครดิต", "สลิปเงินเดือน", "หนังสือรับรองหักภาษี ณ ที่จ่าย (50 ทวิ)"]
 ENGLISH = ["Transfer slip", "Receipt", "Invoice", "Tax invoice", "Passbook page", "Cheque",
            "Bank statement", "Credit card statement", "Payslip", "Withholding tax certificate"]
-FILES = {"vit": "vit.onnx", "svm_hog": "svm_hog.joblib", "rf_hog": "rf_hog.joblib", "lgbm_hog": "lgbm_hog.joblib"}
-NAMES = {"vit": "ViT ขนาดเล็ก", "svm_hog": "SVM + HOG", "rf_hog": "Random Forest + HOG", "lgbm_hog": "LightGBM + HOG"}
+FILES = {"vit": "vit.onnx", "svm_hog": "svm_hog.joblib", "rf_hog": "rf_hog.joblib"}
+NAMES = {"vit": "ViT ขนาดเล็ก", "svm_hog": "SVM + HOG", "rf_hog": "Random Forest + HOG"}
 
 
 def accuracy(scores, split):
@@ -35,7 +35,7 @@ def main(data, models, results=None):
                            "unseen_layout_accuracy": accuracy(scores.get(m, {}), "test_unseen_layout"),
                            "ms_per_image": scores.get(m, {}).get("ms_per_image_median")} for m in MODELS},
             "scores_note": "วัดจากภาพสังเคราะห์เท่านั้น ยังไม่เคยวัดกับเอกสารจริง",
-            "versions": {p: version(p) for p in ("numpy", "opencv-python-headless", "scikit-image", "scikit-learn", "onnxruntime", "joblib", "lightgbm")}}
+            "versions": {p: version(p) for p in ("numpy", "opencv-python-headless", "scikit-image", "scikit-learn", "onnxruntime", "joblib")}}
     (models / "models.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
     check = models / "check"
     check.mkdir(exist_ok=True)

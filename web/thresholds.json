@@ -1,6 +1,5 @@
 {
- "vit": 0.33,
- "svm_hog": 0.35,
- "rf_hog": 0.18,
- "lgbm_hog": 0.3
+ "vit": 0.3,
+ "svm_hog": 0.34,
+ "rf_hog": 0.19
 }

@@ -100,19 +100,3 @@ class SureSVM:
 
     def predict_proba(self, x):
         return self.chance(self.margins(x))
-
-
-class SureBoost:
-    """LightGBM ที่ปรับความมั่นใจให้ตรงกับโอกาสถูกจริงด้วยค่าเดียว (heat) โดยไม่เปลี่ยนลำดับคำตอบ"""
-    def __init__(self, model, heat=1.):
-        self.model, self.heat = model, heat
-
-    def margins(self, x):
-        return self.model.predict(x, raw_score=True)
-
-    def chance(self, margins):
-        e = np.exp((margins - margins.max(1, keepdims=True)) / self.heat)
-        return e / e.sum(1, keepdims=True)
-
-    def predict_proba(self, x):
-        return self.chance(self.margins(x))

@@ -83,15 +83,15 @@ def test_level(top, others, expected):
 
 
 @pytest.mark.parametrize("chosen, vit_top, expected", [
-    ("svm_hog", 0.9, "unknown"), ("rf_hog", 0.9, "unknown"), ("lgbm_hog", 0.9, "unknown"), ("svm_hog", 0.6, "unsure"), ("rf_hog", 0.6, "unsure"),
+    ("svm_hog", 0.9, "unknown"), ("rf_hog", 0.9, "unknown"), ("svm_hog", 0.6, "unsure"), ("rf_hog", 0.6, "unsure"),
 ])
 def test_hog_models_agreeing_is_weak_when_vit_is_sure_of_another(chosen, vit_top, expected):
-    answers = {"vit": sure_of(1, vit_top), "svm_hog": sure_of(3, 0.8), "rf_hog": sure_of(3, 0.8), "lgbm_hog": sure_of(3, 0.8)}
+    answers = {"vit": sure_of(1, vit_top), "svm_hog": sure_of(3, 0.8), "rf_hog": sure_of(3, 0.8)}
     assert level(answers, chosen, 0.5) == expected
 
 
 def test_vit_and_one_other_agreeing_is_still_unsure():
-    answers = {"vit": sure_of(3, 0.9), "svm_hog": sure_of(3, 0.8), "rf_hog": sure_of(5, 0.9), "lgbm_hog": sure_of(5, 0.9)}
+    answers = {"vit": sure_of(3, 0.9), "svm_hog": sure_of(3, 0.8), "rf_hog": sure_of(5, 0.9)}
     assert level(answers, "vit", 0.5) == level(answers, "svm_hog", 0.5) == "unsure"
 
 

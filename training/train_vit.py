@@ -12,12 +12,14 @@ from pathlib import Path
 import numpy as np
 import torch
 from torch.nn import functional as F
+from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 
 from augment import augment
 from common import CLASSES
 from reader import widen
 from vit import ViT
 
+MEAN_DECAY = .998  # เฉลี่ยน้ำหนักจากประมาณ 500 ชุดล่าสุด
 PAPER_SHARE = .65  # สัดส่วนภาพที่ใช้แบบหากระดาษแล้ว ที่เหลือใช้ภาพเต็มที่ติดพื้นหลัง
 
 
@@ -98,10 +100,12 @@ def main():
     warm, total = 4 * steps, args.epochs * steps
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda i: (i + 1) / warm if i < warm else .5 * (1 + math.cos(math.pi * (i - warm) / (total - warm))))
+    # ค่าเฉลี่ยของน้ำหนักช่วงท้าย ๆ นิ่งกว่าน้ำหนักของชุดล่าสุดชุดเดียว โมเดลที่วัดผลและเก็บไว้คือตัวเฉลี่ยนี้
+    mean = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(MEAN_DECAY))
     start, best, log, resume = 0, 0., [], out / "vit_resume.pt"
     if resume.exists():
         c = torch.load(resume, weights_only=True)
-        model.load_state_dict(c["model"]); opt.load_state_dict(c["opt"]); sched.load_state_dict(c["sched"])
+        model.load_state_dict(c["model"]); opt.load_state_dict(c["opt"]); sched.load_state_dict(c["sched"]); mean.load_state_dict(c["mean"])
         start, best, log = c["epoch"] + 1, c["best"], c["log"]
     pool = ThreadPoolExecutor()
 
@@ -137,17 +141,17 @@ def main():
             loss = F.cross_entropy(logits.float(), torch.from_numpy(y[batches[i]]).to(device), label_smoothing=.1)
             opt.zero_grad(); loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.)
-            opt.step(); sched.step()
+            opt.step(); sched.step(); mean.update_parameters(model)
             losses.append(loss.item())
-        ok = [(sum(predict(model, load(f"val_{size}{kind}"), load(f"val_{size}lines"), device) for kind in ("full", "paper")).argmax(1) == vy).float().mean().item() for size in ("", "small_")]
+        ok = [(sum(predict(mean.module, load(f"val_{size}{kind}"), load(f"val_{size}lines"), device) for kind in ("full", "paper")).argmax(1) == vy).float().mean().item() for size in ("", "small_")]
         acc = sum(ok) / 2
         log.append([epoch + 1, round(float(np.mean(losses)), 4), round(acc, 4), round(time.time() - t, 1)])
         print(f"val {ok[0]:.4f} small images {ok[1]:.4f}", end="  ")
         print("epoch {} loss {} val {} time {}s".format(*log[-1]), flush=True)
         if acc >= best:  # เก็บรอบที่ได้คะแนน val ดีที่สุด
             best = acc
-            torch.save({"config": model.config, "state": model.state_dict(), "epoch": epoch + 1, "val": acc}, out / "vit.pt")
-        torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
+            torch.save({"config": model.config, "state": mean.module.state_dict(), "epoch": epoch + 1, "val": acc}, out / "vit.pt")
+        torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(), "mean": mean.state_dict(),
                     "epoch": epoch, "best": best, "log": log}, resume)
     with open(out / "vit_log.csv", "w", newline="") as fh:
         csv.writer(fh).writerows([["epoch", "train_loss", "val_accuracy", "seconds"], *log])

@@ -2,6 +2,7 @@
 // --round 5 draws round5.js: more statements, two-title documents and the group "other", with its own number of images per type.
 // --round 6 draws round6.js the same way: titles on dark bands, blank forms and passbook pages, for training only.
 // --round 7 draws round7.js: new training layouts, and the folder "check" with one new layout for every type.
+// --round 8 draws round8.js: sheets seen in daily use (cash bills, till rolls, rent bills, open passbooks) and another folder "check".
 // Without --round it draws the round 3 set. With --round 4 it draws the additional layouts, watermarks and stamps in round4.js.
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
@@ -14,7 +15,7 @@ const names = arg('types', Object.keys(R && R.COUNTS ? R.LAYOUTS : types).join('
 
 // Where the title of each document is, for scoring apart the test images on which it was cut off or covered (see visible.py).
 const WORDS = {
-  invoice: 'ใบแจ้งหนี้|ใบวางบิล|ใบแจ้งค่า|บิลค่า|INVOICE|BILL', tax_invoice: 'ใบกำกับภาษี|TAX INVOICE', receipt: 'ใบเสร็จ|RECEIPT', transfer_slip: 'สำเร็จ|เรียบร้อยแล้ว|SUCCESS|COMPLETED',
+  invoice: 'ใบแจ้งหนี้|ใบวางบิล|ใบแจ้งค่า|บิลค่า|INVOICE|BILL', tax_invoice: 'ใบกำกับภาษี|TAX INVOICE', receipt: 'ใบเสร็จ|บิลเงินสด|ใบรับเงิน|ใบสำคัญรับเงิน|RECEIPT|CASH', transfer_slip: 'สำเร็จ|เรียบร้อยแล้ว|SUCCESS|COMPLETED',
   bank_statement: 'เดินบัญชี|รายการบัญชี|STATEMENT', credit_card_statement: 'ใบแจ้งยอด|รายการใช้บัตร|STATEMENT', payslip: 'เงินเดือน|ใบแจ้งรายได้|PAY ?SLIP|SALARY SLIP|EARNINGS', withholding_tax: 'หนังสือรับรอง|WITHHOLDING',
 };
 function titleBox(words) { // runs in the page: the marked title, or else the largest text with the words of a title
@@ -27,9 +28,9 @@ function titleBox(words) { // runs in the page: the marked title, or else the la
   q.selectNodeContents(best); const b = q.getBoundingClientRect();
   return [b.left, b.top, b.right, b.bottom].map(Math.round);
 }
-const jobs = [], boxes = [];
-const splits = ['train', 'val', 'test', 'test_unseen_layout', ...(round === '7' ? ['check'] : [])];
-for (const t of names) for (const [split, n] of splits.map((s, i) => [s, arg(i ? 'other' : 'train', R && R.COUNTS ? R.COUNTS[t][i] : i ? 100 : 1200)])) {
+const jobs = [], boxes = [], check = arg('check'); // --check 0 leaves out the check images of a round
+const splits = ['train', 'val', 'test', 'test_unseen_layout', ...(+round >= 7 ? ['check'] : [])];
+for (const t of names) for (const [split, n] of splits.map((s, i) => [s, s === 'check' && check ? check : arg(i ? 'other' : 'train', R && R.COUNTS ? R.COUNTS[t][i] : i ? 100 : 1200)])) {
   if (R) {
     const k = R.LAYOUTS[t].train.length;
     for (let i = 0; i < n; i++) jobs.push({ t, split, i, layout: { test_unseen_layout: `U${round}`, check: `C${round}` }[split] || `R${round}${i % k}` });
