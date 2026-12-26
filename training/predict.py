@@ -15,7 +15,7 @@ from pipeline import PAGE_SIZE, STORED_SIZE, clean, page, views  # noqa: F401
 
 MODELS = ("vit", "svm_hog", "rf_hog")
 # ตอบว่า "เอกสารอื่น" เฉพาะเมื่อมั่นใจตั้งแต่ค่านี้ขึ้นไป ไม่อย่างนั้นเอกสารใน 10 ประเภทจะถูกปฏิเสธโดยไม่จำเป็น (เลือกค่าจากชุด val)
-SURE_OTHER = {"vit": 0.0, "svm_hog": 0.54, "rf_hog": 0.26}
+SURE_OTHER = {"vit": 0.0, "svm_hog": 0.54, "rf_hog": 0.22}
 
 
 def to_bgr(pil_image):

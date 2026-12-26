@@ -1,0 +1,189 @@
+{
+ "val": {
+  "vit": {
+   "round3": 0.973,
+   "round4": 0.95,
+   "ten_types": 0.949,
+   "new_statements": 0.94,
+   "two_titles": 0.822,
+   "other": 0.875,
+   "thai": 0.955,
+   "english": 0.895,
+   "marked": 0.942,
+   "title_seen": 0.971,
+   "title_hidden": 0.822
+  },
+  "svm_hog": {
+   "round3": 0.934,
+   "round4": 0.858,
+   "ten_types": 0.878,
+   "new_statements": 0.865,
+   "two_titles": 0.689,
+   "other": 0.605,
+   "thai": 0.885,
+   "english": 0.81,
+   "marked": 0.85,
+   "title_seen": 0.911,
+   "title_hidden": 0.686
+  },
+  "rf_hog": {
+   "round3": 0.909,
+   "round4": 0.796,
+   "ten_types": 0.83,
+   "new_statements": 0.78,
+   "two_titles": 0.633,
+   "other": 0.385,
+   "thai": 0.837,
+   "english": 0.768,
+   "marked": 0.774,
+   "title_seen": 0.873,
+   "title_hidden": 0.581
+  }
+ },
+ "test": {
+  "vit": {
+   "round3": 0.975,
+   "round4": 0.957,
+   "ten_types": 0.953,
+   "new_statements": 0.95,
+   "two_titles": 0.811,
+   "other": 0.885,
+   "thai": 0.958,
+   "english": 0.907,
+   "marked": 0.928,
+   "title_seen": 0.968,
+   "title_hidden": 0.861
+  },
+  "svm_hog": {
+   "round3": 0.934,
+   "round4": 0.86,
+   "ten_types": 0.887,
+   "new_statements": 0.925,
+   "two_titles": 0.728,
+   "other": 0.63,
+   "thai": 0.891,
+   "english": 0.841,
+   "marked": 0.859,
+   "title_seen": 0.918,
+   "title_hidden": 0.694
+  },
+  "rf_hog": {
+   "round3": 0.904,
+   "round4": 0.781,
+   "ten_types": 0.829,
+   "new_statements": 0.83,
+   "two_titles": 0.672,
+   "other": 0.445,
+   "thai": 0.831,
+   "english": 0.802,
+   "marked": 0.79,
+   "title_seen": 0.869,
+   "title_hidden": 0.582
+  }
+ },
+ "test_unseen_layout": {
+  "vit": {
+   "round3": 0.963,
+   "round4": 0.897,
+   "ten_types": 0.912,
+   "new_statements": 0.905,
+   "two_titles": 0.717,
+   "other": 0.805,
+   "thai": 0.923,
+   "english": 0.773,
+   "marked": 0.866,
+   "title_seen": 0.948,
+   "title_hidden": 0.677
+  },
+  "svm_hog": {
+   "round3": 0.862,
+   "round4": 0.737,
+   "ten_types": 0.768,
+   "new_statements": 0.6,
+   "two_titles": 0.6,
+   "other": 0.475,
+   "thai": 0.784,
+   "english": 0.562,
+   "marked": 0.698,
+   "title_seen": 0.815,
+   "title_hidden": 0.456
+  },
+  "rf_hog": {
+   "round3": 0.83,
+   "round4": 0.719,
+   "ten_types": 0.742,
+   "new_statements": 0.57,
+   "two_titles": 0.578,
+   "other": 0.33,
+   "thai": 0.76,
+   "english": 0.523,
+   "marked": 0.676,
+   "title_seen": 0.789,
+   "title_hidden": 0.44
+  }
+ },
+ "test_turned": {
+  "vit": {
+   "round3": 0.972,
+   "round4": 0.944,
+   "ten_types": 0.947,
+   "new_statements": 0.96,
+   "two_titles": 0.817,
+   "other": 0.885,
+   "thai": 0.951,
+   "english": 0.912,
+   "marked": 0.925,
+   "title_seen": 0.965,
+   "title_hidden": 0.843
+  },
+  "svm_hog": {
+   "round3": 0.92,
+   "round4": 0.854,
+   "ten_types": 0.873,
+   "new_statements": 0.9,
+   "two_titles": 0.683,
+   "other": 0.61,
+   "thai": 0.876,
+   "english": 0.841,
+   "marked": 0.846,
+   "title_seen": 0.903,
+   "title_hidden": 0.691
+  },
+  "rf_hog": {
+   "round3": 0.894,
+   "round4": 0.784,
+   "ten_types": 0.826,
+   "new_statements": 0.84,
+   "two_titles": 0.661,
+   "other": 0.465,
+   "thai": 0.83,
+   "english": 0.789,
+   "marked": 0.803,
+   "title_seen": 0.861,
+   "title_hidden": 0.608
+  }
+ },
+ "check": {
+  "vit": {
+   "round3": 0.823,
+   "ten_types": 0.823,
+   "english": 0.823,
+   "title_seen": 0.856,
+   "title_hidden": 0.513
+  },
+  "svm_hog": {
+   "round3": 0.52,
+   "ten_types": 0.52,
+   "english": 0.52,
+   "title_seen": 0.56,
+   "title_hidden": 0.154
+  },
+  "rf_hog": {
+   "round3": 0.603,
+   "ten_types": 0.603,
+   "english": 0.603,
+   "title_seen": 0.654,
+   "title_hidden": 0.128
+  }
+ }
+}
