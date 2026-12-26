@@ -20,7 +20,7 @@ from predict import MODELS, Classifier
 
 # test_turned คือชุด test ที่ถูกหมุน 90, 180 หรือ 270 องศา ส่วน check คือหน้าตาใหม่ล้วนของรอบที่ 7 ซึ่งไม่เคยใช้เลือกค่าใด ๆ
 SPLITS = ("train", "val", "test", "test_unseen_layout", "test_turned", "check")
-FILES = {"vit": "vit.onnx", "svm_hog": "svm_hog.joblib", "rf_hog": "rf_hog.joblib", "lgbm_hog": "lgbm_hog.joblib"}
+FILES = {"vit": "vit.onnx", "svm_hog": "svm_hog.joblib", "rf_hog": "rf_hog.joblib"}
 TRAIN_STEP = 24  # ชุด train วัดแค่ 1 ใน 24 (1,000 ภาพ) เพื่อดูว่าโมเดลท่องจำแค่ไหน
 _loaded = {}
 

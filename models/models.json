@@ -75,13 +75,6 @@
    "test_accuracy": 0.829,
    "unseen_layout_accuracy": 0.742,
    "ms_per_image": 867.9
-  },
-  "lgbm_hog": {
-   "name": "LightGBM + HOG",
-   "file": "lgbm_hog.joblib",
-   "test_accuracy": 0.89,
-   "unseen_layout_accuracy": 0.745,
-   "ms_per_image": 889.7
   }
  },
  "scores_note": "วัดจากภาพสังเคราะห์เท่านั้น ยังไม่เคยวัดกับเอกสารจริง",
@@ -91,7 +84,6 @@
   "scikit-image": "0.26.0",
   "scikit-learn": "1.10.0",
   "onnxruntime": "1.32.0",
-  "joblib": "1.6.0",
-  "lightgbm": "4.7.0"
+  "joblib": "1.6.0"
  }
 }
