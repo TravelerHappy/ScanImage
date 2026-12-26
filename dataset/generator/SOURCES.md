@@ -18,3 +18,5 @@ No picture was taken from any website, and no layout copies one. Every name, num
 | Passbook | No page found describes one in words; only that entries should be checked after each update | https://www.bot.or.th/th/satang-story/rights-responsibility/savings-book.html |
 
 The last four sources say little about the look of the document, so those layouts come mostly from general knowledge.
+
+The water and electricity bills of round 9 come from general knowledge of what such a bill says (meter number, readings, units, charges, VAT, due date). Their layouts, emblems, watermarks and agency names are invented. No real bill was copied, and no picture was taken from any website.

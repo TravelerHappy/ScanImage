@@ -102,9 +102,10 @@ def redact(g, img):
     return img
 
 
-def photo(g, doc, size=1000, truth=False, table=background):
+def photo(g, doc, size=1000, truth=False, table=background, reach=None):
     """size: longest side of the photo in pixels, 1000 being the scale every measure below was chosen at
-    truth: also return where the sheet is (white on black), used to teach the paper finder"""
+    truth: also return where the sheet is (white on black), used to teach the paper finder
+    reach: how large the sheet is, 1 being a sheet that just fits the frame. Without it the distance is an ordinary one"""
     z = size / 1000
     if max(doc.shape[:2]) > 1400 * z:
         k = 1400 * z / max(doc.shape[:2])
@@ -122,7 +123,7 @@ def photo(g, doc, size=1000, truth=False, table=background):
     h, w = doc.shape[:2]
     fit = min(W / w, H / h)
     # from a small sheet on a table to a close-up that runs out of the frame
-    s = fit * (g.uniform(.55, 1.0) if g.random() < .65 else g.uniform(1.0, 1.35))
+    s = fit * (g.uniform(*reach) if reach else g.uniform(.55, 1.0) if g.random() < .65 else g.uniform(1.0, 1.35))
     cw, ch = w * s / 2, h * s / 2
     a = np.deg2rad(g.normal(0, 7))
     pts = np.array([[-cw, -ch], [cw, -ch], [cw, ch], [-cw, ch]])
@@ -183,6 +184,20 @@ def partial(g, doc):
     return doc[y:y + int(h * kh), x:x + int(w * kw)].copy()
 
 
+def close_up(g, doc):
+    """a photo taken too near: one part of the page, often between the title and the foot, sometimes with a strip painted over"""
+    h, w = doc.shape[:2]
+    kh, kw = g.uniform(.3, .65), g.uniform(.45, .95)
+    high = min(kh * h, kw * w * g.uniform(.9, 1.7))  # a photo is not a narrow slot
+    y = g.uniform(.12, .5) * h if g.random() < .7 else g.uniform(0, .12) * h
+    y, x = int(min(y, h - high)), int(w * g.uniform(0, 1 - kw))
+    part = doc[y:y + int(high), x:x + int(w * kw)].copy()
+    if g.random() < .3:  # private lines painted over before sending
+        a, b = int(g.uniform(0, .5) * len(part)), int(g.uniform(.05, .2) * len(part))
+        part[a:a + b, int(g.uniform(0, .5) * part.shape[1]):] = int(g.choice([0, 30, 120, 255]))
+    return part
+
+
 def one(job, again=False, doc=None):
     """again: a second, different picture of the same document. doc: use this image in place of the file (see visible.py)"""
     src, dst = job
@@ -191,23 +206,34 @@ def one(job, again=False, doc=None):
     doc = cv2.imread(src) if doc is None else doc
     if Path(src).name.startswith(("r4_", "r5_", "r6_", "r7_")) and g.random() < .15:
         doc = partial(g, doc)
+    far, near = False, False
+    if Path(src).name.startswith("r9_"):  # round 9: people hold the phone too near or too far. The share is the same for every type
+        near, far = (p := g.random()) < .45, p > .72
+        if near:
+            doc = close_up(g, doc)
+    distance = "far" if far else "near" if near else ""
+    reach = (.18, .5) if far else (.95, 1.5) if near else None
     # what people send runs from a small saved picture to a sharp phone photo
     size = round(own.uniform(640, 1000) if own.random() < .25 else own.uniform(1000, 1600))
     kind = str(g.choice(["screen", "scan", "photo"], p=[.15, .1, .75] if again else [.3, .15, .55]))
-    img = {"screen": lambda: screen(g, doc), "scan": lambda: scan(g, doc), "photo": lambda: photo(g, doc, size)}[kind]()
+    if far:
+        kind, size = "photo", round(own.uniform(1900, 3200))  # a phone photo in full size, or nothing on the sheet could be read
+        if g.random() < .35:  # people cover lines of the sheet, not of the table around it
+            doc = redact(g, doc)
+    img = {"screen": lambda: screen(g, doc), "scan": lambda: scan(g, doc), "photo": lambda: photo(g, doc, size, reach=reach)}[kind]()
     k = size / max(img.shape[:2])
     if k < 1:
         img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
-    if g.random() < .35:
+    if not far and g.random() < .35:
         img = redact(g, img)
     if kind != "screen":
         if g.random() < .4:
             img = cv2.GaussianBlur(img, (0, 0), g.uniform(.3, 1.6))
         img = np.clip(img + g.normal(0, g.uniform(1, 9), img.shape), 0, 255).astype(np.uint8)
     if dst is None:
-        return img, kind
+        return img, kind, distance
     cv2.imwrite(dst, img, [cv2.IMWRITE_JPEG_QUALITY, int(g.integers(60, 93))])
-    return kind
+    return kind, distance
 
 
 def main(clean, out, again=False):
@@ -219,13 +245,13 @@ def main(clean, out, again=False):
         d.parent.mkdir(parents=True, exist_ok=True)
         jobs.append((str(f), str(d)))
     with Pool() as p:
-        kinds = p.map(with_options(one, again=again), jobs, chunksize=16)
+        looks = p.map(with_options(one, again=again), jobs, chunksize=16)
     with open(out / "labels.csv", "w", newline="") as fh:
         wr = csv.writer(fh)
-        wr.writerow(["file", "split", "label", "layout", "look"])
-        for (_, d), kind in zip(jobs, kinds):
+        wr.writerow(["file", "split", "label", "layout", "look", "distance"])
+        for (_, d), look in zip(jobs, looks):
             r = Path(d).relative_to(out)
-            wr.writerow([r.as_posix(), r.parts[0], r.parts[1], r.stem.split("_L")[1], kind])
+            wr.writerow([r.as_posix(), r.parts[0], r.parts[1], r.stem.split("_L")[1], *look])
     print(len(jobs), "images")
 
 
