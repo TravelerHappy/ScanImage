@@ -8,14 +8,14 @@ import cv2
 import numpy as np
 
 from common import CLASSES
-from hog_features import features, join, line_hog, title_scores, word_scores
+from hog_features import features, join, line_hog, quick, title_scores, word_scores
 from orient import Upright
 from paper import Paper
-from pipeline import PAGE_SIZE, STORED_SIZE, clean, page  # noqa: F401
+from pipeline import PAGE_SIZE, STORED_SIZE, clean, page, views  # noqa: F401
 
 MODELS = ("vit", "svm_hog", "rf_hog", "lgbm_hog")
 # ตอบว่า "เอกสารอื่น" เฉพาะเมื่อมั่นใจตั้งแต่ค่านี้ขึ้นไป ไม่อย่างนั้นเอกสารใน 10 ประเภทจะถูกปฏิเสธโดยไม่จำเป็น (เลือกค่าจากชุด val)
-SURE_OTHER = {"vit": 0.0, "svm_hog": 0.62, "rf_hog": 0.30, "lgbm_hog": 0.50}
+SURE_OTHER = {"vit": 0.0, "svm_hog": 0.54, "rf_hog": 0.26, "lgbm_hog": 0.38}
 
 
 def to_bgr(pil_image):
@@ -44,6 +44,8 @@ class Classifier:
             import joblib
             c = joblib.load(Path(folder) / f"{name}.joblib")
             self.model, self.reader, self.words, self.hog, self.scale = c["model"], c["reader"], c["words"], c["hog"], c["title_scale"]
+            if name == "svm_hog":
+                quick([self.model, self.reader, *self.words])
         else:
             raise ValueError(f"ไม่รู้จักโมเดล {name}")
 
@@ -54,21 +56,23 @@ class Classifier:
         return e / e.sum()
 
     def prepare(self, pil_image):
-        """หากระดาษ หมุนให้ตั้งตรง และตัดบรรทัดตัวหนังสือ ใช้เหมือนกันทุกโมเดล"""
-        return clean(to_bgr(pil_image), self.finder, self.upright)
+        """ทำภาพ 4 แบบ แล้วหากระดาษ หมุนให้ตั้งตรง และตัดบรรทัดตัวหนังสือของแต่ละแบบ ใช้เหมือนกันทุกโมเดล"""
+        return [clean(v, self.finder, self.upright) for v in views(to_bgr(pil_image))]
 
-    def answer(self, full, paper, lines):
-        return settle(self.raw(full, paper, lines), SURE_OTHER[self.name])
+    def answer(self, *prepared):
+        """เฉลี่ยคำตอบจากทุกแบบของภาพ"""
+        return settle(np.mean([self.raw(*v) for v in prepared], axis=0), SURE_OTHER[self.name])
 
     def raw(self, full, paper, lines):
-        views = [paper] if paper is full else [full, paper]  # เฉลี่ยคำตอบจากภาพเต็มกับภาพเฉพาะกระดาษ
+        """คำตอบจากภาพแบบเดียว ก่อนตัดสินว่าเป็นเอกสารอื่นหรือไม่"""
+        both = [paper] if paper is full else [full, paper]  # เฉลี่ยคำตอบจากภาพเต็มกับภาพเฉพาะกระดาษ
         if self.name == "vit":
             x = lines[None].astype(np.float32) / 255
-            return np.mean([self.vit(v, x) for v in views], axis=0)
+            return np.mean([self.vit(v, x) for v in both], axis=0)
         read, empty = np.stack([line_hog(v) for v in lines])[None], lines.max((1, 2))[None] == 0
         text = np.hstack([title_scores(self.reader, read, empty), word_scores(self.words, read, empty)])
-        hogs = np.stack([features(v, **self.hog) for v in views])
-        return self.model.predict_proba(join(hogs, np.repeat(text, len(views), 0), self.scale)).mean(0)
+        hogs = np.stack([features(v, **self.hog) for v in both])
+        return self.model.predict_proba(join(hogs, np.repeat(text, len(both), 0), self.scale)).mean(0)
 
     def predict_proba(self, pil_image):
         """คืนค่าความน่าจะเป็น 11 ตัว เรียงตาม CLASSES ตัวสุดท้ายคือเอกสารอื่น"""

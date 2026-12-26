@@ -1,7 +1,9 @@
 """Step 2: make clean documents look like screenshots, scans or phone photos.
-usage: python effects.py <cleanDir> <outDir>
+usage: python effects.py <cleanDir> <outDir> [--again]
+--again makes a second, different picture of every training document, so the models see one document in several lights.
 The effect mix is the same for every type, so no type can be recognised by its background or lighting."""
 import csv, sys, zlib
+from functools import partial as with_options
 from multiprocessing import Pool
 from pathlib import Path
 import cv2
@@ -181,16 +183,17 @@ def partial(g, doc):
     return doc[y:y + int(h * kh), x:x + int(w * kw)].copy()
 
 
-def one(job):
+def one(job, again=False, doc=None):
+    """again: a second, different picture of the same document. doc: use this image in place of the file (see visible.py)"""
     src, dst = job
     seed = zlib.crc32("/".join(Path(src).parts[-3:]).encode())
-    g, own = np.random.default_rng(seed), np.random.default_rng((seed, 1))
-    doc = cv2.imread(src)
-    if Path(src).name.startswith(("r4_", "r5_", "r6_")) and g.random() < .15:
+    g, own = (np.random.default_rng((seed, 2)), np.random.default_rng((seed, 3))) if again else (np.random.default_rng(seed), np.random.default_rng((seed, 1)))
+    doc = cv2.imread(src) if doc is None else doc
+    if Path(src).name.startswith(("r4_", "r5_", "r6_", "r7_")) and g.random() < .15:
         doc = partial(g, doc)
     # what people send runs from a small saved picture to a sharp phone photo
     size = round(own.uniform(640, 1000) if own.random() < .25 else own.uniform(1000, 1600))
-    kind = str(g.choice(["screen", "scan", "photo"], p=[.3, .15, .55]))
+    kind = str(g.choice(["screen", "scan", "photo"], p=[.15, .1, .75] if again else [.3, .15, .55]))
     img = {"screen": lambda: screen(g, doc), "scan": lambda: scan(g, doc), "photo": lambda: photo(g, doc, size)}[kind]()
     k = size / max(img.shape[:2])
     if k < 1:
@@ -201,20 +204,22 @@ def one(job):
         if g.random() < .4:
             img = cv2.GaussianBlur(img, (0, 0), g.uniform(.3, 1.6))
         img = np.clip(img + g.normal(0, g.uniform(1, 9), img.shape), 0, 255).astype(np.uint8)
+    if dst is None:
+        return img, kind
     cv2.imwrite(dst, img, [cv2.IMWRITE_JPEG_QUALITY, int(g.integers(60, 93))])
     return kind
 
 
-def main(clean, out):
+def main(clean, out, again=False):
     clean, out = Path(clean), Path(out)
-    files = sorted(clean.glob("*/*/*.jpg"))
+    files = sorted(clean.glob("train/*/*.jpg" if again else "*/*/*.jpg"))
     jobs = []
     for f in files:
         d = out / f.relative_to(clean)
         d.parent.mkdir(parents=True, exist_ok=True)
         jobs.append((str(f), str(d)))
     with Pool() as p:
-        kinds = p.map(one, jobs, chunksize=16)
+        kinds = p.map(with_options(one, again=again), jobs, chunksize=16)
     with open(out / "labels.csv", "w", newline="") as fh:
         wr = csv.writer(fh)
         wr.writerow(["file", "split", "label", "layout", "look"])
@@ -225,4 +230,4 @@ def main(clean, out):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:3], again="--again" in sys.argv)

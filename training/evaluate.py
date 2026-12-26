@@ -18,7 +18,8 @@ from common import CLASSES, read_rows
 from orient import turn
 from predict import MODELS, Classifier
 
-SPLITS = ("train", "val", "test", "test_unseen_layout", "test_turned")  # test_turned คือชุด test ที่ถูกหมุน 90, 180 หรือ 270 องศา
+# test_turned คือชุด test ที่ถูกหมุน 90, 180 หรือ 270 องศา ส่วน check คือหน้าตาใหม่ล้วนของรอบที่ 7 ซึ่งไม่เคยใช้เลือกค่าใด ๆ
+SPLITS = ("train", "val", "test", "test_unseen_layout", "test_turned", "check")
 FILES = {"vit": "vit.onnx", "svm_hog": "svm_hog.joblib", "rf_hog": "rf_hog.joblib", "lgbm_hog": "lgbm_hog.joblib"}
 TRAIN_STEP = 24  # ชุด train วัดแค่ 1 ใน 24 (1,000 ภาพ) เพื่อดูว่าโมเดลท่องจำแค่ไหน
 _loaded = {}
@@ -38,7 +39,7 @@ def answer(job, data, models):
 
 
 def groups(data, rows):
-    """แบ่งภาพทดสอบตามรอบที่สร้าง ชนิดเอกสารใหม่ของรอบที่ 5 ภาษา และลายน้ำหรือตราประทับ จาก info.csv ที่ describe.js สร้าง"""
+    """แบ่งภาพทดสอบตามรอบที่สร้าง ชนิดเอกสารใหม่ของรอบที่ 5 ภาษา ลายน้ำหรือตราประทับ และการมองเห็นชื่อเอกสาร จาก info.csv ที่ describe.js และ visible.py สร้าง"""
     file = Path(data) / "info.csv"
     if not file.exists():
         return {}
@@ -46,10 +47,12 @@ def groups(data, rows):
         info = {r["file"]: r for r in csv.DictReader(fh)}
     new, newest = (np.array([k in r["file"] for r in rows]) for k in ("r4_", "r5_"))
     label = np.array([r["label"] for r in rows])
+    hidden = np.array([info.get(r["file"], {}).get("title") == "hidden" for r in rows])  # ชื่อเอกสารถูกตัดหรือบังจนอ่านไม่ได้
     thai, marked = (np.array([info.get(r["file"], {}).get(k) == v for r in rows]) for k, v in (("language", "thai"), ("marked", "1")))
     ten, statement = label != "other", np.isin(label, ["bank_statement", "credit_card_statement"])
     return {"round3": ~new & ~newest, "round4": new, "ten_types": ten, "new_statements": newest & statement, "two_titles": newest & ten & ~statement,
-            "other": ~ten, "thai": thai & ten, "english": ~thai & ten, "marked": marked & ten}
+            "other": ~ten, "thai": thai & ten, "english": ~thai & ten, "marked": marked & ten,
+            "title_seen": ten & ~hidden, "title_hidden": ten & hidden}
 
 
 def main(data, models, out):

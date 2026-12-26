@@ -1,5 +1,6 @@
 """เตรียมภาพทั้งชุดครั้งเดียวแล้วเก็บไว้ ทุกโมเดลจะได้เรียนจากภาพเดียวกัน
-ใช้: python prepare.py <โฟลเดอร์ financial-documents> <โฟลเดอร์เก็บผล>"""
+ใช้: python prepare.py <โฟลเดอร์ financial-documents> <โฟลเดอร์เก็บผล> [โฟลเดอร์จาก effects.py --again]
+ถ้ามีโฟลเดอร์สุดท้าย ภาพเล็กของชุดเทรนจะมาจากภาพถ่ายอีกแบบของเอกสารเดียวกัน โมเดลจะได้เห็นเอกสารเดียวกันในแสงและมุมที่ต่างกัน"""
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from functools import partial
@@ -50,7 +51,7 @@ def one(job, data, train, small):
     return page(full), page(paper), text_lines(paper), np.stack(hogs)
 
 
-def main(data, out):
+def main(data, out, again=None):
     """ทุกภาพถูกเตรียมสองครั้ง คือขนาดเดิม และแบบภาพเล็ก (ชื่อไฟล์มี small)"""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -61,7 +62,7 @@ def main(data, out):
                 continue
             arrays = {}
             with ProcessPoolExecutor() as pool:
-                job = partial(one, data=data, train=split == "train", small=bool(size))
+                job = partial(one, data=again if again and size and split == "train" else data, train=split == "train", small=bool(size))
                 for i, res in enumerate(pool.map(job, enumerate(r["file"] for r in rows), chunksize=32)):
                     for name, a in zip(("full", "paper", "lines", "hog"), res):
                         if i == 0:
@@ -75,4 +76,4 @@ def main(data, out):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:4])

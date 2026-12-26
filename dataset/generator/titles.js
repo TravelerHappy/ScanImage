@@ -1,11 +1,12 @@
 // Header strips only, for teaching the models to read document titles.
 // Every type shares the same header styles, so the wording of the title is the only clue.
 // usage: node titles.js <outDir> [--n 30000] [--round 5]
-// --round 5 adds the titles in round5.js (files start with r5_), and --round 6 the titles on dark bands in round6.js (r6_).
+// --round 5 adds the titles in round5.js (files start with r5_), --round 6 the titles on dark bands in round6.js (r6_),
+// and --round 7 the headers of round7.js (r7_), where the text below the title names other documents.
 // Run all of them into the same folder: titles.csv then lists every file.
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
-const L = require('./lib'), { MONO, headBox } = require('./varied'), R4 = require('./round4'), R5 = require('./round5'), R6 = require('./round6');
+const L = require('./lib'), { MONO, headBox } = require('./varied'), R4 = require('./round4'), R5 = require('./round5'), R6 = require('./round6'), R7 = require('./round7');
 const TITLES = {
   invoice: [['ใบแจ้งหนี้', 'ใบแจ้งหนี้', 'ใบแจ้งหนี้ / ใบวางบิล', 'ใบแจ้งหนี้ / ใบส่งของ', 'INVOICE'], 'INVOICE'],
   tax_invoice: [['ใบกำกับภาษี', 'ใบกำกับภาษี', 'ใบกำกับภาษีเต็มรูป', 'ใบกำกับภาษี / ใบส่งของ', 'TAX INVOICE'], 'TAX INVOICE'],
@@ -25,8 +26,8 @@ const NEW = {
     'สัญญาเช่า|RENTAL AGREEMENT', 'สัญญาจ้างงาน|EMPLOYMENT CONTRACT', 'ใบสมัครงาน|APPLICATION FORM', 'ประกาศ|ANNOUNCEMENT', 'รายงานประจำปี|ANNUAL REPORT', 'ใบรับประกัน|WARRANTY CARD', 'ใบเบิกเงิน|PAYMENT REQUEST', 'ใบสำคัญจ่าย|PAYMENT VOUCHER', 'ใบลาพักร้อน|LEAVE FORM',
     'หนังสือรับรอง|CERTIFICATE', 'ใบนัดหมาย|APPOINTMENT', 'รายการสินค้า|PRICE LIST', 'บัตรประจำตัว|IDENTITY CARD', 'ใบปลิว|LEAFLET', 'ตารางเรียน|TIMETABLE', 'ใบขนสินค้า|CUSTOMS FORM', 'กรมธรรม์ประกันภัย|INSURANCE POLICY', 'คำขอเปิดบัญชี|ACCOUNT OPENING FORM', 'แบบฟอร์มลงทะเบียน|REGISTRATION FORM', 'ใบตรวจรับงาน|INSPECTION REPORT'].map((s) => s.split('|')),
 };
-const round = arg('round', '4'), six = round === '6', five = round === '5' || six, pre = five ? `r${round}_` : ''; // five: every line of a title gets its own label
-const order = six ? ['invoice', 'tax_invoice', 'receipt', 'other', 'invoice', 'tax_invoice', 'receipt', 'other', 'bank_statement', 'credit_card_statement', 'payslip'] : five ? ['other', 'invoice', 'other', 'tax_invoice', 'other', 'receipt', 'other', 'bank_statement', 'other', 'credit_card_statement'] : ['invoice', 'tax_invoice', 'invoice', 'tax_invoice', 'invoice', 'other', 'receipt', 'other', ...Object.keys(TITLES).slice(2)]; // look-alikes and unknown titles come up more often
+const round = arg('round', '4'), seven = round === '7', six = round === '6', five = round === '5' || six || seven, pre = five ? `r${round}_` : ''; // five: every line of a title gets its own label
+const order = seven ? ['invoice', 'tax_invoice', 'receipt', 'invoice', 'tax_invoice', 'other', 'invoice', 'tax_invoice', 'receipt', 'credit_card_statement', 'payslip', 'withholding_tax', 'bank_statement'] : six ? ['invoice', 'tax_invoice', 'receipt', 'other', 'invoice', 'tax_invoice', 'receipt', 'other', 'bank_statement', 'credit_card_statement', 'payslip'] : five ? ['other', 'invoice', 'other', 'tax_invoice', 'other', 'receipt', 'other', 'bank_statement', 'other', 'credit_card_statement'] : ['invoice', 'tax_invoice', 'invoice', 'tax_invoice', 'invoice', 'other', 'receipt', 'other', ...Object.keys(TITLES).slice(2)]; // look-alikes and unknown titles come up more often
 // Two titles may share a line or take one line each, so round 5 labels every line by the words on it:
 // [what its first words say, which of the ten types comes first on the whole line]. Empty when a title is cut in the middle.
 const plain = (s) => s.toUpperCase().replace(/\s/g, '');
@@ -61,9 +62,9 @@ const css = [...L.FONTS, ...L.HAND, ...MONO].map(face).join('') + `*{box-sizing:
       const w = x.r.int(800, 1050), who = x.r.chance(0.6) ? x.co : x.bank;
       const extra = `${x.addr()}<br>${x.r.chance(0.7) ? 'เลขประจำตัวผู้เสียภาษี ' + x.tax() : 'โทร ' + x.phone()}`;
       const under = `<div style="height:${x.r.int(8, 34)}px"></div>` + headBox(x, `${x.co2}<br>${x.addr()}<br>วันที่ ${x.date()}`);
-      let top;
-      if (fresh) { const o = R4.setup(x); top = (six ? R6.band : R4.head)(x, o, who === x.co ? o.co : o.bank, R4.title(x, o, five ? R5.spaced(x, (six ? R6 : R5).TITLES[t]) : NEW[t]), extra, six ? 50 : undefined); } else top = L.header(x, who, x.r.pick(names), sub, extra);
-      const body = top + under;
+      let top, note = '';
+      if (fresh) { const o = R4.setup(x); top = (seven ? R7.top : six ? R6.band : R4.head)(x, o, who === x.co ? o.co : o.bank, R4.title(x, o, five ? R5.spaced(x, (seven ? R7 : six ? R6 : R5).TITLES[t]) : NEW[t]), extra, six ? 50 : undefined); if (seven && R7.MENTION[t]) note = `<div class="s">${R7.mention(x, o, t)}</div>`; } else top = L.header(x, who, x.r.pick(names), sub, extra);
+      const body = top + note + under;
       const html = `<div class="doc" style="width:${w}px;height:${Math.round(w * 0.35)}px;padding:50px ${x.padX}px;background:${x.paper}">${body}</div>`;
       const { title, lines, ...box } = await page.evaluate(([h, f, s]) => { const e = document.getElementById('root'); e.style.cssText = `font-family:${f};font-size:${s}px`; e.innerHTML = h; const b = e.firstElementChild.getBoundingClientRect(), q = document.createRange(); q.selectNodeContents(e.querySelector('[data-title]')); const v = q.getBoundingClientRect(); return { width: b.width, height: b.height, title: [v.x, v.y, v.right, v.bottom].map(Math.round), lines: visualLines(e.querySelector('[data-title]')) }; }, [html, x.font, x.fs]);
       await page.screenshot({ path: path.join(out, t, `${pre}${String(i).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 90, clip: { x: 0, y: 0, ...box } });
