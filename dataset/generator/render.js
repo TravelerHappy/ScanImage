@@ -28,9 +28,9 @@ function titleBox(words) { // runs in the page: the marked title, or else the la
   q.selectNodeContents(best); const b = q.getBoundingClientRect();
   return [b.left, b.top, b.right, b.bottom].map(Math.round);
 }
-const jobs = [], boxes = [];
+const jobs = [], boxes = [], check = arg('check'); // --check 0 leaves out the check images of a round
 const splits = ['train', 'val', 'test', 'test_unseen_layout', ...(+round >= 7 ? ['check'] : [])];
-for (const t of names) for (const [split, n] of splits.map((s, i) => [s, arg(i ? 'other' : 'train', R && R.COUNTS ? R.COUNTS[t][i] : i ? 100 : 1200)])) {
+for (const t of names) for (const [split, n] of splits.map((s, i) => [s, s === 'check' && check ? check : arg(i ? 'other' : 'train', R && R.COUNTS ? R.COUNTS[t][i] : i ? 100 : 1200)])) {
   if (R) {
     const k = R.LAYOUTS[t].train.length;
     for (let i = 0; i < n; i++) jobs.push({ t, split, i, layout: { test_unseen_layout: `U${round}`, check: `C${round}` }[split] || `R${round}${i % k}` });
