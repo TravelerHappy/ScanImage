@@ -15,7 +15,7 @@ from torch.nn import functional as F
 from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 
 from augment import augment
-from common import CLASSES
+from common import CLASSES, Pages
 from reader import widen
 from vit import ViT
 
@@ -85,7 +85,7 @@ def main():
     torch.manual_seed(0)
     load = lambda n: np.load(data / f"{n}.npy", mmap_mode="r")
     # แต่ละภาพมีสองขนาด (ขนาดเดิมและภาพเล็ก) แต่ละครั้งที่เรียนสุ่มใช้ขนาดเดียว
-    pages, lines = [[load(f"train_{size}{kind}") for kind in ("full", "paper")] for size in ("", "small_")], [load("train_lines"), load("train_small_lines")]
+    pages, lines = [[Pages(data / f"train_{size}{kind}") for kind in ("full", "paper")] for size in ("", "small_")], [load("train_lines"), load("train_small_lines")]
     y, vy = load("train_y")[:], torch.from_numpy(np.array(load("val_y")))
     chosen = subset(y, args.share)
     model = ViT(classes=len(CLASSES))

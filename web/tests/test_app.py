@@ -26,6 +26,9 @@ def seen(monkeypatch):
         def answer(self, image):
             return sure_of(3, 0.91 if image.width >= image.height else 0.19)
 
+        def kind(self, image):
+            return "power"
+
     monkeypatch.setattr(web, "models", {
         "fake": Model("fake", "Fake", "", Fake, threshold=0.5),
         "second": Model("second", "Second", "", Fake),
@@ -106,6 +109,14 @@ def test_other_is_never_shown_as_a_type(seen, monkeypatch):
     body = send(picture()).json()
     assert body["level"] == "unknown"
     assert {p["id"] for p in body["predictions"]} == {c["id"] for c in CLASSES} and len(CLASSES) == 10
+
+
+def test_kind_of_bill_is_told_only_for_an_invoice(seen, monkeypatch):
+    assert send(picture()).json()["bill"] is None
+    monkeypatch.setattr(web.models["fake"].classifier, "answer", lambda image: sure_of(2, 0.9))
+    assert send(picture()).json()["bill"]["th"] == "บิลค่าไฟฟ้า"
+    monkeypatch.setattr(web.models["fake"].classifier, "kind", lambda image: "")
+    assert send(picture()).json()["bill"] is None
 
 
 def test_phone_rotation_is_applied(seen):

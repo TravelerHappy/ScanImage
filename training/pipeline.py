@@ -1,5 +1,5 @@
 """ขั้นเตรียมภาพที่ใช้เหมือนกันทั้งตอนเทรนและบนเว็บ
-หากระดาษ -> หมุนให้ตั้งตรง -> ย่อภาพ"""
+ขยายกระดาษที่ถ่ายจากไกล -> หากระดาษ -> หมุนให้ตั้งตรง -> ย่อภาพ"""
 import cv2
 import numpy as np
 
@@ -8,6 +8,7 @@ from orient import turn
 
 STORED_SIZE = 1600  # ภาพใหญ่กว่านี้ถูกย่อก่อน ใหญ่พอให้อ่านชื่อเอกสารในภาพถ่ายได้
 PAGE_SIZE = 224
+FAR = .3  # กระดาษที่กินพื้นที่น้อยกว่านี้ของภาพถือว่าถ่ายจากไกล
 
 
 def shrink(img):
@@ -16,6 +17,18 @@ def shrink(img):
         return img
     h, w = img.shape[:2]
     return cv2.resize(img, (max(1, round(w * k)), max(1, round(h * k))), interpolation=cv2.INTER_AREA)
+
+
+def zoom(img, finder):
+    """ถ้ากระดาษอยู่ไกล ตัดเฉพาะบริเวณกระดาษจากภาพขนาดเดิม ตัวหนังสือจึงไม่ถูกย่อไปพร้อมพื้นหลังจนอ่านไม่ได้"""
+    small = shrink(img)
+    q = finder.find(small)
+    if q is None or cv2.contourArea(q) > FAR * small.shape[0] * small.shape[1]:
+        return img
+    size, room = np.array(img.shape[1::-1]), np.ptp(q, axis=0) * .12
+    k = size / small.shape[1::-1]
+    (x0, y0), (x1, y1) = np.clip([(q.min(0) - room) * k, (q.max(0) + room) * k], 0, size).round().astype(int)
+    return img[y0:y1, x0:x1]
 
 
 def page(img):
@@ -40,9 +53,9 @@ def tilt(img, degrees=3):
     return cv2.warpAffine(img, m, size, flags=cv2.INTER_CUBIC, borderValue=fill)
 
 
-def views(img):
+def views(img, finder):
     """ภาพเดียวกัน 4 แบบ คือภาพเดิม ปรับแสง เอียงเล็กน้อย และย่อ เมื่อเฉลี่ยคำตอบแล้วจะพลาดเพราะแสงหรือมุมถ่ายน้อยลง"""
-    img = shrink(img)
+    img = shrink(zoom(img, finder))
     return img, even_light(img), tilt(img), cv2.resize(img, None, fx=.7, fy=.7, interpolation=cv2.INTER_AREA)
 
 

@@ -28,7 +28,7 @@ def corners(p, w, h):
         return None
     c = max(contours, key=cv2.contourArea)
     hull, area = cv2.convexHull(c), cv2.contourArea(c)
-    if not .04 * on.size < area < .96 * on.size:
+    if not .01 * on.size < area < .96 * on.size:
         return None
     box = cv2.boxPoints(cv2.minAreaRect(hull))
     quad = cv2.approxPolyDP(hull, .03 * cv2.arcLength(hull, True), True)

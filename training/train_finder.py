@@ -1,5 +1,5 @@
 """เทรนตัวหากระดาษจากศูนย์ ใช้เอกสารสังเคราะห์ที่ยังไม่ใส่เอฟเฟกต์ วางบนพื้นหลังสุ่ม จึงรู้ตำแหน่งกระดาษจริงทุกจุดโดยไม่ต้องติดป้ายเอง
-ใช้: python train_finder.py <โฟลเดอร์ clean จาก render.js> <โฟลเดอร์เก็บภาพที่เตรียม> <โฟลเดอร์เก็บโมเดล> [จำนวนรอบ]"""
+ใช้: python train_finder.py <โฟลเดอร์ clean จาก render.js> <โฟลเดอร์เก็บภาพที่เตรียม> <โฟลเดอร์เก็บโมเดล> [จำนวนรอบ] [finder.pt ที่จะเรียนต่อ]"""
 import math
 import sys
 import time
@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "dataset" / "generator"))
 import effects
 from finder import SIZE, Finder
 
+REACH = [None, (.15, .55), (1.2, 1.8)], [.5, .38, .12]  # ระยะถ่าย: ปกติ ไกล ใกล้ และสัดส่วนของแต่ละแบบ
 VIEWS = 3  # ภาพถ่ายต่อเอกสารหนึ่งใบ
 
 
@@ -49,7 +50,7 @@ def one(job):
         doc = effects.partial(g, doc)
     kind = g.random()
     if kind < .84:
-        img, mask = effects.photo(g, doc, int(g.integers(400, 700)), True, table(cv2.imread(other)))
+        img, mask = effects.photo(g, doc, int(g.integers(400, 700)), True, table(cv2.imread(other)), REACH[0][g.choice(3, p=REACH[1])])
     else:  # ไฟล์และภาพสแกน กระดาษเต็มภาพอยู่แล้ว
         img = effects.scan(g, doc) if kind < .92 else effects.screen(g, doc)
         mask = np.full(img.shape[:2], 255, np.uint8)
@@ -96,13 +97,16 @@ def loss_of(z, y):
     return F.binary_cross_entropy_with_logits(z, y) + dice.mean()
 
 
-def main(clean, prep, out, epochs=14, batch=48, lr=1.2e-3):
+def main(clean, prep, out, epochs=14, start=None, batch=48, lr=1.2e-3):
     torch.manual_seed(0)
     x, y = sheets(clean, prep)
     held = torch.zeros(len(x), dtype=bool)
     held[::25] = True  # เก็บไว้ดูว่ายังดีขึ้นอยู่ไหม
     use, look = (~held).nonzero()[:, 0], held.nonzero()[:, 0]
     model = Finder()
+    if start:
+        model.load_state_dict(torch.load(start, weights_only=True)["state"])
+        lr /= 3
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=.05)
     steps = len(use) // batch
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda i: min(1, (i + 1) / 300) * (.02 + .49 * (1 + math.cos(math.pi * i / epochs / steps))))
@@ -130,4 +134,4 @@ def main(clean, prep, out, epochs=14, batch=48, lr=1.2e-3):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4], *map(int, sys.argv[4:5]))
+    main(*sys.argv[1:4], *map(int, sys.argv[4:5]), *sys.argv[5:6])

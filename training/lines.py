@@ -1,6 +1,7 @@
 """หาบรรทัดตัวหนังสือด้วยการประมวลผลภาพแบบดั้งเดิม แล้วตัดแต่ละบรรทัดมาขยายให้สูงเท่ากัน
 ชื่อเอกสารมักเป็นบรรทัดตัวใหญ่ใกล้หัวกระดาษ ส่วนคำในเนื้อหา (เช่น "เงินเดือน" "เลขมิเตอร์") ช่วยเมื่อมองไม่เห็นชื่อเอกสาร
-จึงเก็บบรรทัดตัวใหญ่จากหัวกระดาษก่อน แล้วเติมจากส่วนหลัก ถ้ายังไม่ครบ (เช่น ใบเสร็จยาวที่หัวกระดาษถูกเบลอ) จึงดูส่วนล่าง"""
+จึงเก็บบรรทัดตัวใหญ่จากหัวกระดาษก่อน แล้วเติมจากส่วนหลัก ถ้ายังไม่ครบ (เช่น ใบเสร็จยาวที่หัวกระดาษถูกเบลอ) จึงดูส่วนล่าง
+บรรทัดที่เป็นจำนวนเงินล้วนอยู่ท้ายสุด เพราะเอกสารทุกประเภทมีเหมือนกัน และเคยแย่งที่ของคำสำคัญอย่าง "รวมเงินที่ต้องชำระ" """
 import cv2
 import numpy as np
 
@@ -57,6 +58,29 @@ def reading_order(found):
     return [b for _, b in out]
 
 
+def amount(ink, box):
+    """บรรทัดนี้เป็นจำนวนเงินล้วนหรือไม่ เช่น 1,234.50 ดูจากตัวเลขที่สูงเท่ากันหมด และมีจุดหรือลูกน้ำเล็ก ๆ คั่นที่ฐาน"""
+    x0, y0, x1, y1 = box
+    a = cv2.resize(ink[y0:y1, x0:x1], None, fx=48 / (y1 - y0), fy=48 / (y1 - y0), interpolation=cv2.INTER_CUBIC)
+    s = cv2.connectedComponentsWithStats((a > .45 * max(30, np.percentile(a, 98))).astype(np.uint8))[2][1:]
+    s = s[(s[:, 4] >= 5) & (s[:, 2] < 4 * s[:, 3]) & (s[:, 1] + s[:, 3] > 12) & (s[:, 1] < 44)]  # ไม่นับเส้นตารางและเศษของบรรทัดข้างเคียง
+    if len(s) < 3:
+        return False
+    x, y, w, h, _ = s.T
+    size, end, foot = np.percentile(h, 80), x + w, y + h
+    tall = h > .6 * size
+    if tall.sum() < 2 or w[tall].sum() < 1.5 * size or end.max() - x.min() > 9 * size:  # ยาวกว่านี้คือข้อความ
+        return False
+    base, top = np.median(foot[tall]), np.median(y[tall])
+    even = (np.abs(foot[tall] - base) < .15 * size) & (np.abs(y[tall] - top) < .15 * size)
+    low = ~tall & (y > base - .35 * size) & (w < .4 * size)
+    high = ~tall & ~low & (foot < top + .25 * size)  # สระบนและวรรณยุกต์ ตัวเลขไม่มี
+    other = ~tall & ~low & ~high
+    between = any(w[i] > .07 * size and (end[tall] <= x[i] + 2).any() and (x[tall] >= end[i] - 2).any()
+                  and not ((x[tall] + 2 < x[i]) & (end[tall] - 2 > end[i])).any() for i in np.flatnonzero(low))
+    return bool(even.mean() >= .85 and between and not high.any() and other.sum() <= .15 * tall.sum() + .5)
+
+
 def find_lines(paper):
     """คืน (ภาพความเข้มของตัวหนังสือที่แก้เอียงแล้ว, [(x0, y0, x1, y1), ...], ตารางแปลงพิกัดจาก paper)"""
     h, w = paper.shape[:2]
@@ -80,10 +104,12 @@ def find_lines(paper):
             body = (rows > .5 * np.sort(rows)[-max(1, ch // 3):].mean()).sum()  # ความสูงของตัวอักษร ไม่นับสระและวรรณยุกต์
             found.append((body * min(1, cw / 90), (max(0, x - 4), max(0, y - round(.3 * ch)), min(STRIP_W, x + cw + 4), min(len(gray), y + ch + round(.12 * ch)))))
     found.sort(key=lambda f: -f[0])
+    figures = [f for f in found[:60] if amount(ink, f[1])]
+    found = [f for f in found if f not in figures]
     first = [f for f in found if f[1][1] < TOP_SHARE * STRIP_W][:FROM_TOP]
     main = [f for f in found if f not in first and f[1][3] <= MAIN_SHARE * STRIP_W]
     low = [f for f in found if f not in first and f[1][3] > MAIN_SHARE * STRIP_W]
-    return ink, (reading_order(first) + reading_order(main) + reading_order(low))[:COUNT], move @ np.diag([k, k, 1.])
+    return ink, (reading_order(first) + reading_order(main) + reading_order(low) + reading_order(figures))[:COUNT], move @ np.diag([k, k, 1.])
 
 
 def too_long(box):
