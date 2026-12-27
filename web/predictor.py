@@ -26,6 +26,8 @@ SUMMARIES = {
 INFO = json.loads((MODELS_DIR / "models.json").read_text(encoding="utf-8"))
 CLASSES = INFO["classes"]
 OTHER = len(CLASSES)  # ตำแหน่งของคำตอบ "เอกสารอื่น"
+INVOICE = [c["id"] for c in CLASSES].index("invoice")
+BILLS = {"power": {"th": "บิลค่าไฟฟ้า", "en": "electricity bill"}, "water": {"th": "บิลค่าน้ำประปา", "en": "water bill"}}  # เพิ่มต่อท้ายคำว่าใบแจ้งหนี้
 log = logging.getLogger("scanimage")
 
 
@@ -44,10 +46,12 @@ class Model:
 
 
 def ask_all(models, chosen, image):
-    """ให้ทุกโมเดลที่พร้อมใช้ดูรูปเดียวกัน คืนคำตอบของโมเดลที่เลือก และระดับความแน่ใจ"""
+    """ให้ทุกโมเดลที่พร้อมใช้ดูรูปเดียวกัน คืนคำตอบของโมเดลที่เลือก ระดับความแน่ใจ และชนิดของบิล (None ถ้าไม่ใช่บิลค่าน้ำหรือค่าไฟ)"""
     prepared = chosen.classifier.prepare(image)
     answers = {name: m.classifier.answer(*prepared) for name, m in models.items() if m.ready}
-    return answers[chosen.id], level(answers, chosen.id, chosen.threshold)
+    answer = answers[chosen.id]
+    kind = chosen.classifier.kind(*prepared) if max(range(len(answer)), key=lambda i: answer[i]) == INVOICE else ""
+    return answer, level(answers, chosen.id, chosen.threshold), BILLS.get(kind)
 
 
 # SVM และ Random Forest ใช้ HOG เหมือนกันจึงมักผิดตามกัน การที่สองตัวนี้เห็นตรงกันจึงเป็นหลักฐานที่อ่อน

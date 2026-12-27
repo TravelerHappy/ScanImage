@@ -15,7 +15,9 @@ from pipeline import PAGE_SIZE, STORED_SIZE, clean, page, views  # noqa: F401
 
 MODELS = ("vit", "svm_hog", "rf_hog")
 # ตอบว่า "เอกสารอื่น" เฉพาะเมื่อมั่นใจตั้งแต่ค่านี้ขึ้นไป ไม่อย่างนั้นเอกสารใน 10 ประเภทจะถูกปฏิเสธโดยไม่จำเป็น (เลือกค่าจากชุด val)
-SURE_OTHER = {"vit": 0.0, "svm_hog": 0.54, "rf_hog": 0.22}
+SURE_OTHER = {"vit": 0.0, "svm_hog": 0.48, "rf_hog": 0.0}
+KINDS = ("", "power", "water")  # บิลค่าอะไร ว่างคือไม่ใช่ค่าไฟฟ้าหรือค่าน้ำประปา
+SURE_KIND = .5  # มั่นใจต่ำกว่านี้จะไม่บอกชนิดบิล (เลือกค่าจากชุด val)
 
 
 def to_bgr(pil_image):
@@ -35,10 +37,11 @@ class Classifier:
     def __init__(self, folder, name):
         self.name = name
         self.finder, self.upright = Paper(folder), Upright(folder)
+        import onnxruntime
+        opts = onnxruntime.SessionOptions()
+        opts.intra_op_num_threads = 1
+        self.bill = onnxruntime.InferenceSession(str(Path(folder) / "bill.onnx"), opts, providers=["CPUExecutionProvider"])  # ใช้ร่วมกันทุกโมเดล
         if name == "vit":
-            import onnxruntime
-            opts = onnxruntime.SessionOptions()
-            opts.intra_op_num_threads = 1
             self.model = onnxruntime.InferenceSession(str(Path(folder) / "vit.onnx"), opts, providers=["CPUExecutionProvider"])
         elif name in MODELS:
             import joblib
@@ -56,12 +59,22 @@ class Classifier:
         return e / e.sum()
 
     def prepare(self, pil_image):
-        """ทำภาพ 4 แบบ แล้วหากระดาษ หมุนให้ตั้งตรง และตัดบรรทัดตัวหนังสือของแต่ละแบบ ใช้เหมือนกันทุกโมเดล"""
-        return [clean(v, self.finder, self.upright) for v in views(to_bgr(pil_image))]
+        """ขยายกระดาษที่ถ่ายจากไกล ทำภาพ 4 แบบ แล้วหากระดาษ หมุนให้ตั้งตรง และตัดบรรทัดตัวหนังสือของแต่ละแบบ ใช้เหมือนกันทุกโมเดล"""
+        return [clean(v, self.finder, self.upright) for v in views(to_bgr(pil_image), self.finder)]
 
     def answer(self, *prepared):
         """เฉลี่ยคำตอบจากทุกแบบของภาพ"""
         return settle(np.mean([self.raw(*v) for v in prepared], axis=0), SURE_OTHER[self.name])
+
+    def kind(self, *prepared):
+        """บิลนี้เป็นค่าอะไร คืนค่าจาก KINDS ใช้เมื่อคำตอบคือใบแจ้งหนี้เท่านั้น ทุกโมเดลได้คำตอบเดียวกัน"""
+        p = np.mean([self.kind_chance(lines) for _, _, lines in prepared], axis=0)
+        return KINDS[int(p.argmax())] if p.max() >= SURE_KIND else ""
+
+    def kind_chance(self, lines):
+        z = self.bill.run(None, {"lines": lines[None].astype(np.float32) / 255})[0][0]
+        e = np.exp(z - z.max())
+        return e / e.sum()
 
     def raw(self, full, paper, lines):
         """คำตอบจากภาพแบบเดียว ก่อนตัดสินว่าเป็นเอกสารอื่นหรือไม่"""
@@ -86,5 +99,7 @@ if __name__ == "__main__":
     from PIL import Image, ImageOps
     image = ImageOps.exif_transpose(Image.open(sys.argv[2]))
     for name in MODELS:
-        p = Classifier(sys.argv[1], name).predict_proba(image)
-        print(name, CLASSES[int(p.argmax())], f"{p.max():.2f}")
+        c = Classifier(sys.argv[1], name)
+        ready = c.prepare(image)
+        p = c.answer(*ready)
+        print(name, CLASSES[int(p.argmax())], f"{p.max():.2f}", c.kind(*ready))

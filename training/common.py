@@ -23,6 +23,34 @@ def letterbox(img, size):
     return out
 
 
+class Pages:
+    """ภาพเล็กทั้งชุดในไฟล์เดียวแบบ JPEG อ่านทีละภาพด้วย pages[i] ใช้ที่ว่างประมาณ 1 ใน 10 ของภาพดิบ ชุดเทรนใหญ่เกินกว่าจะเก็บดิบได้"""
+    def __init__(self, file):
+        self.data, self.ends = np.load(f"{file}.npy", mmap_mode="r"), np.load(f"{file}_ends.npy")
+
+    def __len__(self):
+        return len(self.ends)
+
+    def __getitem__(self, i):
+        return cv2.imdecode(np.asarray(self.data[self.ends[i - 1] if i else 0:self.ends[i]]), cv2.IMREAD_COLOR)
+
+    @staticmethod
+    def pack(img):
+        return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 95, cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444])[1].ravel()
+
+    @staticmethod
+    def save(file, packed):
+        np.save(f"{file}.npy", np.concatenate(packed))
+        np.save(f"{file}_ends.npy", np.cumsum([len(p) for p in packed]))
+
+
 def read_rows(data, split):
     with open(Path(data) / "labels.csv", newline="") as fh:
         return [r for r in csv.DictReader(fh) if r["split"] == split]
+
+
+def bill_kinds(data, rows):
+    """แต่ละภาพเป็นบิลหรือใบเสร็จค่าอะไร: power, water หรือว่างถ้าไม่ใช่ทั้งสองอย่าง อ่านจาก kinds.csv"""
+    with open(Path(data) / "kinds.csv", newline="") as fh:
+        kinds = {r["file"]: r["kind"] for r in csv.DictReader(fh)}
+    return [kinds.get(r["file"], "") for r in rows]

@@ -67,7 +67,7 @@ def open_image(data: bytes) -> Image.Image:
 def classify(model, data: bytes) -> dict:
     image = open_image(data)
     start = time.perf_counter()
-    probabilities, level = ask_all(models, model, image)
+    probabilities, level, bill = ask_all(models, model, image)
     elapsed = time.perf_counter() - start
     order = sorted(range(len(CLASSES)), key=lambda i: -probabilities[i])
     return {
@@ -75,6 +75,7 @@ def classify(model, data: bytes) -> dict:
         "model_name": model.name,
         "milliseconds": max(1, round(elapsed * 1000)),
         "level": level,
+        "bill": bill,
         "predictions": [{**CLASSES[i], "probability": float(probabilities[i])} for i in order],
     }
 

@@ -85,8 +85,9 @@ function showResult(data) {
   if (unknown) parts.push(el("p", "ไม่รู้จักเอกสารนี้แน่ชัด อาจไม่ใช่เอกสารใน 10 ประเภท ควรตรวจด้วยตาอีกครั้ง", "flag"));
   if (guess) {
     parts.push(el("p", unknown ? "ใกล้เคียงที่สุดคือ" : "เอกสารนี้น่าจะเป็น", "muted"));
-    parts.push(el("p", data.predictions[0].th, "answer"));
-    parts.push(el("p", data.predictions[0].en, "muted"));
+    const more = (language) => data.predictions[0][language] + (data.bill ? ` (${data.bill[language]})` : ""); // เช่น ใบแจ้งหนี้ (บิลค่าไฟฟ้า)
+    parts.push(el("p", more("th"), "answer"));
+    parts.push(el("p", more("en"), "muted"));
   } else parts.push(el("p", "ไม่มีประเภทไหนใกล้เคียงพอที่จะบอกได้", "muted"));
   if (data.level === "unsure") parts.push(el("p", "มีโมเดลอื่นที่ตอบต่างจากนี้", "muted"));
 

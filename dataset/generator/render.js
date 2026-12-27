@@ -3,6 +3,7 @@
 // --round 6 draws round6.js the same way: titles on dark bands, blank forms and passbook pages, for training only.
 // --round 7 draws round7.js: new training layouts, and the folder "check" with one new layout for every type.
 // --round 8 draws round8.js: sheets seen in daily use (cash bills, till rolls, rent bills, open passbooks) and another folder "check".
+// --round 9 draws round9.js: water and electricity bills, watermarks of invented agencies, and one more "check". kinds.csv says what each bill is for.
 // Without --round it draws the round 3 set. With --round 4 it draws the additional layouts, watermarks and stamps in round4.js.
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
@@ -15,7 +16,7 @@ const names = arg('types', Object.keys(R && R.COUNTS ? R.LAYOUTS : types).join('
 
 // Where the title of each document is, for scoring apart the test images on which it was cut off or covered (see visible.py).
 const WORDS = {
-  invoice: 'ใบแจ้งหนี้|ใบวางบิล|ใบแจ้งค่า|บิลค่า|INVOICE|BILL', tax_invoice: 'ใบกำกับภาษี|TAX INVOICE', receipt: 'ใบเสร็จ|บิลเงินสด|ใบรับเงิน|ใบสำคัญรับเงิน|RECEIPT|CASH', transfer_slip: 'สำเร็จ|เรียบร้อยแล้ว|SUCCESS|COMPLETED',
+  invoice: 'ใบแจ้งหนี้|ใบวางบิล|ใบแจ้งค่า|บิลค่า|หนังสือแจ้งค่า|INVOICE|BILL|CHARGE NOTICE', tax_invoice: 'ใบกำกับภาษี|TAX INVOICE', receipt: 'ใบเสร็จ|บิลเงินสด|ใบรับเงิน|ใบสำคัญรับเงิน|RECEIPT|CASH', transfer_slip: 'สำเร็จ|เรียบร้อยแล้ว|SUCCESS|COMPLETED',
   bank_statement: 'เดินบัญชี|รายการบัญชี|STATEMENT', credit_card_statement: 'ใบแจ้งยอด|รายการใช้บัตร|STATEMENT', payslip: 'เงินเดือน|ใบแจ้งรายได้|PAY ?SLIP|SALARY SLIP|EARNINGS', withholding_tax: 'หนังสือรับรอง|WITHHOLDING',
 };
 function titleBox(words) { // runs in the page: the marked title, or else the largest text with the words of a title
@@ -28,7 +29,7 @@ function titleBox(words) { // runs in the page: the marked title, or else the la
   q.selectNodeContents(best); const b = q.getBoundingClientRect();
   return [b.left, b.top, b.right, b.bottom].map(Math.round);
 }
-const jobs = [], boxes = [], check = arg('check'); // --check 0 leaves out the check images of a round
+const jobs = [], boxes = [], kinds = [], check = arg('check'); // --check 0 leaves out the check images of a round
 const splits = ['train', 'val', 'test', 'test_unseen_layout', ...(+round >= 7 ? ['check'] : [])];
 for (const t of names) for (const [split, n] of splits.map((s, i) => [s, s === 'check' && check ? check : arg(i ? 'other' : 'train', R && R.COUNTS ? R.COUNTS[t][i] : i ? 100 : 1200)])) {
   if (R) {
@@ -60,6 +61,7 @@ const css = [...FONTS, ...HAND, ...MONO].map(face).join('') + `*{box-sizing:bord
         const kept = { test_unseen_layout: 'unseen', check: 'check' }[j.split], set = R.LAYOUTS[j.t];
         html = withOverlay(x, (kept ? set[kept] : set.train[+j.layout.slice(2)])(x), !!kept);
       } else html = (j.layout === 'V' ? types[j.t].varied : types[j.t].layouts[j.layout])(x);
+      if (x.kind) kinds.push(`${j.split}/${j.t}/${prefix}_${String(j.i).padStart(4, '0')}_L${j.layout}.jpg,${x.kind}`);
       const box = await page.evaluate(([h, f, s]) => { const e = document.getElementById('root'); e.style.cssText = `font-family:${f};font-size:${s}px`; e.innerHTML = h; const b = e.firstElementChild.getBoundingClientRect(); return { width: b.width, height: Math.min(b.height, 2000) }; }, [html, x.font, x.fs]);
       const file = `${j.split}/${j.t}/${R ? prefix + '_' : ''}${String(j.i).padStart(4, '0')}_L${j.layout}.jpg`;
       boxes.push([file, ...(await page.evaluate((w) => titleBox(w), WORDS[j.t]))].join(','));
@@ -69,5 +71,6 @@ const css = [...FONTS, ...HAND, ...MONO].map(face).join('') + `*{box-sizing:bord
   };
   await Promise.all([1, 2, 3, 4].map(worker));
   await browser.close();
+  if (kinds.length) fs.writeFileSync(path.join(out, 'kinds.csv'), 'file,kind\n' + kinds.sort().join('\n') + '\n');
   fs.appendFileSync(path.join(out, 'title_boxes.csv'), boxes.sort().join('\n') + '\n'); // file, x0, y0, x1, y1; only the file when there is no title
 })();

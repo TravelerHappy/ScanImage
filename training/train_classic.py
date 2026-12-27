@@ -74,12 +74,20 @@ PAGE_C, PAGE_LEAF = 2, 10  # เลือกจากชุด val ให้จ�
 
 
 def small(model):
-    """ปัดตัวเลขใน support vector เป็น 32 บิต ไฟล์เล็กลงครึ่งหนึ่ง คำตอบไม่เปลี่ยน และให้ Random Forest ทำงานคอร์เดียวตอนใช้งาน"""
+    """ปัดตัวเลขใน support vector เป็น 16 บิต ไฟล์ SVM เล็กลงจาก 104 เหลือ 59 MB คำตอบแทบไม่เปลี่ยน
+    ส่วน Random Forest ลบตัวเลขที่ใช้แค่ตอนเทรนออก และให้ทำงานคอร์เดียวตอนใช้งาน"""
     if isinstance(model, RandomForestClassifier):
         model.n_jobs = 1
+        for t in model.estimators_:
+            state = t.tree_.__getstate__()
+            nodes, values = state["nodes"].copy(), state["values"].astype(np.float16).astype(np.float64)
+            values[nodes["left_child"] != -1] = 0  # คำตอบมาจากปลายกิ่งเท่านั้น
+            for k in ("impurity", "n_node_samples", "weighted_n_node_samples"):
+                nodes[k] = 0
+            t.tree_.__setstate__({**state, "nodes": nodes, "values": values})
     elif isinstance(model, SVC):
-        for k in ("support_vectors_", "_dual_coef_", "dual_coef_"):
-            setattr(model, k, getattr(model, k).astype(np.float32).astype(np.float64))
+        for k, kind in (("support_vectors_", np.float16), ("_dual_coef_", np.float32), ("dual_coef_", np.float32)):
+            setattr(model, k, getattr(model, k).astype(kind).astype(np.float64))
     elif isinstance(model, CalibratedClassifierCV):
         model.estimator = None
         for c in model.calibrated_classifiers_:
@@ -160,15 +168,15 @@ def main():
     y, vy = np.load(data / "train_y.npy"), np.load(data / "val_y.npy")
     # ทุกอย่างมีสองชุด คือภาพขนาดเดิมและภาพเล็ก
     sizes = ("", "small_")
-    pages, vpages = ([np.load(data / f"{split}_{size}hog.npy") for size in sizes] for split in ("train", "val"))
-    width = pages[0].shape[-1]
+    vpages = [np.load(data / f"val_{size}hog.npy") for size in sizes]
+    width = vpages[0].shape[-1]
     hogs, empty, vhogs, vempty = [], [], [], []
     for split, h, e in (("train", hogs, empty), ("val", vhogs, vempty)):
         for size in sizes:
             lines = np.load(data / f"{split}_{size}lines.npy", mmap_mode="r")
             e.append(np.stack([~v.any((1, 2)) for v in lines]))
             h.append(line_hogs(lines, data / f"{split}_{size}line_hog.npy"))
-    ty = np.concatenate([np.repeat(y, p.shape[1]) for p in pages])
+    ty = np.concatenate([np.repeat(y, np.load(data / f"train_{size}hog.npy", mmap_mode="r").shape[1]) for size in sizes])
     for name in args.models:
         saved = data / f"{name}_text.joblib"  # สองส่วนแรกใช้เวลานาน เก็บไว้จะได้ลองค่าของส่วนที่ 3 ซ้ำได้เร็ว
         if not saved.exists():
@@ -178,12 +186,19 @@ def main():
                          [np.hstack([apply(title_scores, reader, h, e, name=name), apply(word_scores, words, h, e, name=name)]) for h, e in zip(vhogs, vempty)]), saved)
         reader, words, text, vtext = joblib.load(saved)
         t, model = time.time(), page_model(name, width)
-        model.fit(np.concatenate([join(p.reshape(-1, width), np.repeat(s, p.shape[1], 0), TITLE_SCALE) for p, s in zip(pages, text)]), ty)
+        x, at = np.empty((len(ty), width + text[0].shape[1]), np.float32), 0  # เติมทีละส่วน ถ้าต่อทีเดียวหน่วยความจำ 16 GB ไม่พอ
+        for k, s in enumerate(text):
+            p = np.load(data / f"train_{sizes[k]}hog.npy", mmap_mode="r")
+            for i in range(0, len(p), 2000):
+                part = join(p[i:i + 2000].reshape(-1, width), np.repeat(s[i:i + 2000], p.shape[1], 0), TITLE_SCALE)
+                x[at:at + len(part)], at = part, at + len(part)
+        model.fit(x, ty)
+        del x
         small(model)
 
         def parts(f):  # (ขนาดภาพ, ภาพกระดาษหรือภาพเต็ม, ภาพ, ประเภท)
             jobs = [(k, v, i) for k in range(2) for v in range(2) for i in range(0, len(vy), 250)]
-            res = Parallel(-1)(delayed(lambda k, v, i: f(join(vpages[k][i:i + 250, v], vtext[k][i:i + 250], TITLE_SCALE)))(*j) for j in jobs)
+            res = Parallel(-1, prefer="threads" if name == "rf_hog" else None)(delayed(lambda k, v, i: f(join(vpages[k][i:i + 250, v], vtext[k][i:i + 250], TITLE_SCALE)))(*j) for j in jobs)
             return np.concatenate(res).reshape(2, 2, len(vy), -1)
         if name == "svm_hog":
             model = SureSVM(model)

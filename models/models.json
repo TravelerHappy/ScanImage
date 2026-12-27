@@ -58,23 +58,23 @@
   "vit": {
    "name": "ViT ขนาดเล็ก",
    "file": "vit.onnx",
-   "test_accuracy": 0.955,
-   "unseen_layout_accuracy": 0.917,
-   "ms_per_image": 843.3
+   "test_accuracy": 0.936,
+   "unseen_layout_accuracy": 0.93,
+   "ms_per_image": 816.5
   },
   "svm_hog": {
    "name": "SVM + HOG",
    "file": "svm_hog.joblib",
-   "test_accuracy": 0.875,
-   "unseen_layout_accuracy": 0.78,
-   "ms_per_image": 843.1
+   "test_accuracy": 0.853,
+   "unseen_layout_accuracy": 0.784,
+   "ms_per_image": 825.7
   },
   "rf_hog": {
    "name": "Random Forest + HOG",
    "file": "rf_hog.joblib",
-   "test_accuracy": 0.821,
-   "unseen_layout_accuracy": 0.758,
-   "ms_per_image": 879.1
+   "test_accuracy": 0.789,
+   "unseen_layout_accuracy": 0.743,
+   "ms_per_image": 864.9
   }
  },
  "scores_note": "วัดจากภาพสังเคราะห์เท่านั้น ยังไม่เคยวัดกับเอกสารจริง",
