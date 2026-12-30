@@ -38,8 +38,16 @@ def answer(job, data, models):
     return np.stack([_loaded[m].answer(*ready) for m in MODELS]), [_loaded[m].kind(*ready) for m in MODELS]
 
 
+def sheet_groups(data):
+    file = Path(data) / "groups.csv"
+    if not file.exists():
+        return {}
+    with open(file, newline="") as fh:
+        return {r["file"]: r["group"] for r in csv.DictReader(fh)}
+
+
 def groups(data, rows):
-    """แบ่งภาพทดสอบตามรอบที่สร้าง ชนิดเอกสารใหม่ของรอบที่ 5 ระยะถ่าย บิลค่าน้ำค่าไฟ ภาษา ลายน้ำหรือตราประทับ และการมองเห็นชื่อเอกสาร จาก info.csv ที่ describe.js และ visible.py สร้าง"""
+    """แบ่งภาพทดสอบตามรอบที่สร้าง ชนิดเอกสารใหม่ของรอบที่ 5 ระยะถ่าย บิลค่าน้ำค่าไฟ บิลร้าน ภาษา ลายน้ำหรือตราประทับ และการมองเห็นชื่อเอกสาร จาก info.csv ที่ describe.js และ visible.py สร้าง"""
     file = Path(data) / "info.csv"
     if not file.exists():
         return {}
@@ -49,11 +57,13 @@ def groups(data, rows):
     label = np.array([r["label"] for r in rows])
     hidden = np.array([info.get(r["file"], {}).get("title") == "hidden" for r in rows])  # ชื่อเอกสารถูกตัดหรือบังจนอ่านไม่ได้
     thai, marked = (np.array([info.get(r["file"], {}).get(k) == v for r in rows]) for k, v in (("language", "thai"), ("marked", "1")))
-    far_near = np.array([r["distance"] for r in rows])  # ระยะถ่ายของภาพรอบที่ 9
+    far_near = np.array([r["distance"] for r in rows])  # ระยะถ่ายของภาพรอบที่ 9 และ 10
+    group = np.array([sheet_groups(data).get(r["file"], "") for r in rows])  # กลุ่มของภาพรอบที่ 10
     ten, statement = label != "other", np.isin(label, ["bank_statement", "credit_card_statement"])
     return {"round3": ~new & ~newest, "round4": new, "ten_types": ten, "new_statements": newest & statement, "two_titles": newest & ten & ~statement,
-            "near": far_near == "near", "far": far_near == "far", "usual_distance": np.array(["r9_" in r["file"] for r in rows]) & (far_near == ""),
+            "near": far_near == "near", "far": far_near == "far", "usual_distance": np.array(["r9_" in r["file"] or "r10_" in r["file"] for r in rows]) & (far_near == ""),
             "utility_bills": np.array([k != "" for k in bill_kinds(data, rows)]) & (label == "invoice"), "utility_receipts": np.array([k != "" for k in bill_kinds(data, rows)]) & (label == "receipt"),
+            "shop_unpaid": (group == "shop") & (label == "invoice"), "shop_paid": (group == "shop") & (label == "receipt"), "look_alike": group == "alike",
             "other": ~ten, "thai": thai & ten, "english": ~thai & ten, "marked": marked & ten,
             "title_seen": ten & ~hidden, "title_hidden": ten & hidden}
 

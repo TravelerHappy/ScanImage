@@ -43,6 +43,8 @@ function tellBoxes(words) { // runs in the page
   for (let n; (n = walk.nextNode());) if (re.test(n.data.trim()) && +getComputedStyle(n.parentElement).opacity > 0.5 && !n.parentElement.closest('[style*="pointer-events:none"]')) { q.selectNodeContents(n); const b = q.getBoundingClientRect(); if (b.width) out.push([b.left, b.top, b.right, b.bottom].map(Math.round).join(' ')); }
   return out;
 }
+// Till rolls of round 3 with neither the title of a receipt nor a payment look like bills still to be paid, which are invoices. Training leaves them out (66 sheets).
+const unpaid = (j, html) => !R && j.t === 'receipt' && j.split === 'train' && j.layout === 'V' && !/ใบเสร็จ|RECEIPT|เงินสด|CASH\b|เงินทอน|CHANGE/.test(html.replace(/<[^>]*>/g, ' '));
 const tells = [];
 const jobs = [], boxes = [], kinds = [], groups = [], check = arg('check'); // --check 0 leaves out the check images of a round
 const splits = ['train', 'val', 'test', 'test_unseen_layout', ...(+round >= 7 ? ['check'] : [])];
@@ -80,6 +82,7 @@ const css = [...FONTS, ...HAND, ...MONO].map(face).join('') + `*{box-sizing:bord
       if (x.kind) kinds.push(`${j.split}/${j.t}/${prefix}_${String(j.i).padStart(4, '0')}_L${j.layout}.jpg,${x.kind}`);
       if (x.group) groups.push(`${j.split}/${j.t}/${prefix}_${String(j.i).padStart(4, '0')}_L${j.layout}.jpg,${x.group}`);
       const box = await page.evaluate(([h, f, s]) => { const e = document.getElementById('root'); e.style.cssText = `font-family:${f};font-size:${s}px`; e.innerHTML = h; const b = e.firstElementChild.getBoundingClientRect(); return { width: b.width, height: Math.min(b.height, 2000) }; }, [html, x.font, x.fs]);
+      if (unpaid(j, html)) continue;
       const file = `${j.split}/${j.t}/${R ? prefix + '_' : ''}${String(j.i).padStart(4, '0')}_L${j.layout}.jpg`;
       boxes.push([file, ...(await page.evaluate((w) => titleBox(w), WORDS[j.t]))].join(','));
       if (+round >= 10 && TELL[j.t]) tells.push([file, ...(await page.evaluate((w) => tellBoxes(w), TELL[j.t]))].join(','));
