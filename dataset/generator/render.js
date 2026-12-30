@@ -4,6 +4,7 @@
 // --round 7 draws round7.js: new training layouts, and the folder "check" with one new layout for every type.
 // --round 8 draws round8.js: sheets seen in daily use (cash bills, till rolls, rent bills, open passbooks) and another folder "check".
 // --round 9 draws round9.js: water and electricity bills, watermarks of invented agencies, and one more "check". kinds.csv says what each bill is for.
+// --round 10 draws round10.js: shop bills to pay by scanning a code, look-alike sales papers, and another "check". groups.csv says which group a sheet is from.
 // Without --round it draws the round 3 set. With --round 4 it draws the additional layouts, watermarks and stamps in round4.js.
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
@@ -29,10 +30,25 @@ function titleBox(words) { // runs in the page: the marked title, or else the la
   q.selectNodeContents(best); const b = q.getBoundingClientRect();
   return [b.left, b.top, b.right, b.bottom].map(Math.round);
 }
-const jobs = [], boxes = [], kinds = [], check = arg('check'); // --check 0 leaves out the check images of a round
+// Where words stand that tell the type, title or not. effects.py keeps at least one of them in view when it photographs a sheet of round 10 too near:
+// a strip of bare paper or numbers fits several types and would teach the wrong thing.
+const TELL = {
+  invoice: 'ใบแจ้ง|ใบวางบิล|ใบเรียกเก็บ|บิล|INVOICE|BILL|ต้องชำระ|ยอดชำระ|ค้างชำระ|ครบกำหนด|โปรดชำระ|กรุณาชำระ|(สแกน|QR|พร้อมเพย์).*(จ่าย|ชำระ)|ชำระ(เงิน)?(ผ่าน|ด้วย) QR|TO PAY|AMOUNT DUE|DUE DATE|PAY (BY|WITH|HERE|BEFORE|AT)|NOT PAID|UNPAID|ยังไม่ได้ชำระ|พร้อมเพย์|PROMPT ?PAY|QR PAYMENT|โอนเข้าบัญชี', receipt: 'ใบเสร็จ|ใบรับเงิน|บิลเงินสด|RECEIPT|CASH|ได้รับเงิน|รับชำระ|ได้รับชำระ|ชำระแล้ว|ชำระเงินแล้ว|เงินสด|เงินทอน|PAID|CHANGE|RECEIVED|บัตรเครดิต',
+  tax_invoice: 'ใบกำกับภาษี|TAX INVOICE|ภาษีมูลค่าเพิ่ม|INPUT TAX|ภาษีซื้อ|INCLUDING VAT|ผู้เสียภาษี.*ผู้ซื้อ|BUYER.S TAX', transfer_slip: 'โอน|สำเร็จ|TRANSFER|SUCCESS|ผู้รับ|RECEIVER|RECIPIENT|ไปยัง', cheque: 'เช็ค|CHEQUE|จ่าย|PAY|บาทถ้วน|BAHT|ผู้ถือ|BEARER|สั่งจ่าย',
+  passbook: 'สมุด|PASSBOOK|DEPOSIT|ฝาก|ถอน|คงเหลือ|BALANCE|WITHDRAW|^(ATM|TRF|CSH|INT|FEE)$', bank_statement: 'เดินบัญชี|รายการบัญชี|STATEMENT|คงเหลือ|BALANCE|ยอดยกมา|ยอดต้น|ยอดปลาย|OPENING|CLOSING|ถอน|ฝาก|WITHDRAW|DEPOSIT',
+  credit_card_statement: 'บัตร|CARD|ขั้นต่ำ|MINIMUM|วงเงิน|CREDIT|X{4}', payslip: 'เงินเดือน|PAY ?SLIP|SALARY|รายการหัก|รายได้|EARNINGS|DEDUCTION|ประกันสังคม|SOCIAL SEC|กองทุน|PROVIDENT|พนักงาน|EMPLOYEE', withholding_tax: 'หัก ?ณ|WITHH|หนังสือรับรอง|50 ทวิ|เงินได้|ผู้ถูกหัก|SECTION 50',
+};
+function tellBoxes(words) { // runs in the page
+  const re = new RegExp(words, 'i'), walk = document.createTreeWalker(document.getElementById('root'), NodeFilter.SHOW_TEXT), q = document.createRange(), out = [];
+  for (let n; (n = walk.nextNode());) if (re.test(n.data.trim()) && +getComputedStyle(n.parentElement).opacity > 0.5 && !n.parentElement.closest('[style*="pointer-events:none"]')) { q.selectNodeContents(n); const b = q.getBoundingClientRect(); if (b.width) out.push([b.left, b.top, b.right, b.bottom].map(Math.round).join(' ')); }
+  return out;
+}
+const tells = [];
+const jobs = [], boxes = [], kinds = [], groups = [], check = arg('check'); // --check 0 leaves out the check images of a round
 const splits = ['train', 'val', 'test', 'test_unseen_layout', ...(+round >= 7 ? ['check'] : [])];
 for (const t of names) for (const [split, n] of splits.map((s, i) => [s, s === 'check' && check ? check : arg(i ? 'other' : 'train', R && R.COUNTS ? R.COUNTS[t][i] : i ? 100 : 1200)])) {
   if (R) {
+    if (R.COUNTS && !R.COUNTS[t][splits.indexOf(split)]) continue; // this round has no such images
     const k = R.LAYOUTS[t].train.length;
     for (let i = 0; i < n; i++) jobs.push({ t, split, i, layout: { test_unseen_layout: `U${round}`, check: `C${round}` }[split] || `R${round}${i % k}` });
     continue;
@@ -52,19 +68,21 @@ const css = [...FONTS, ...HAND, ...MONO].map(face).join('') + `*{box-sizing:bord
     const page = await browser.newPage({ viewport: { width: 1320, height: 1500 } });
     await page.setContent(`<style>${css}</style><div id="root"></div>`);
     await page.evaluate((fs_) => Promise.all(fs_.flatMap((f) => [document.fonts.load(`16px ${f}`, 'กA'), document.fonts.load(`700 16px ${f}`, 'กA')])), [...FONTS, ...HAND, ...MONO]);
-    await page.evaluate(`window.titleBox = ${titleBox}`);
+    await page.evaluate(`window.titleBox = ${titleBox}; window.tellBoxes = ${tellBoxes}`);
     while (next < jobs.length) {
       const j = jobs[next++];
       const x = context(`${R ? prefix + '/' : ''}${j.t}/${j.split}/${j.i}`);
       let html;
       if (R) {
         const kept = { test_unseen_layout: 'unseen', check: 'check' }[j.split], set = R.LAYOUTS[j.t];
-        html = withOverlay(x, (kept ? set[kept] : set.train[+j.layout.slice(2)])(x), !!kept);
+        html = withOverlay(x, (kept ? set[kept] : set.train[+j.layout.slice(1 + round.length)])(x), !!kept);
       } else html = (j.layout === 'V' ? types[j.t].varied : types[j.t].layouts[j.layout])(x);
       if (x.kind) kinds.push(`${j.split}/${j.t}/${prefix}_${String(j.i).padStart(4, '0')}_L${j.layout}.jpg,${x.kind}`);
+      if (x.group) groups.push(`${j.split}/${j.t}/${prefix}_${String(j.i).padStart(4, '0')}_L${j.layout}.jpg,${x.group}`);
       const box = await page.evaluate(([h, f, s]) => { const e = document.getElementById('root'); e.style.cssText = `font-family:${f};font-size:${s}px`; e.innerHTML = h; const b = e.firstElementChild.getBoundingClientRect(); return { width: b.width, height: Math.min(b.height, 2000) }; }, [html, x.font, x.fs]);
       const file = `${j.split}/${j.t}/${R ? prefix + '_' : ''}${String(j.i).padStart(4, '0')}_L${j.layout}.jpg`;
       boxes.push([file, ...(await page.evaluate((w) => titleBox(w), WORDS[j.t]))].join(','));
+      if (+round >= 10 && TELL[j.t]) tells.push([file, ...(await page.evaluate((w) => tellBoxes(w), TELL[j.t]))].join(','));
       await page.screenshot({ path: path.join(out, file), type: 'jpeg', quality: 92, clip: { x: 0, y: 0, ...box }, fullPage: true });
       if (next % 1000 === 0) console.log(next, '/', jobs.length);
     }
@@ -72,5 +90,7 @@ const css = [...FONTS, ...HAND, ...MONO].map(face).join('') + `*{box-sizing:bord
   await Promise.all([1, 2, 3, 4].map(worker));
   await browser.close();
   if (kinds.length) fs.writeFileSync(path.join(out, 'kinds.csv'), 'file,kind\n' + kinds.sort().join('\n') + '\n');
+  if (tells.length) fs.writeFileSync(path.join(out, 'tells.csv'), tells.sort().join('\n') + '\n'); // file, then a box for each telling word
+  if (groups.length) fs.writeFileSync(path.join(out, 'groups.csv'), 'file,group\n' + groups.sort().join('\n') + '\n');
   fs.appendFileSync(path.join(out, 'title_boxes.csv'), boxes.sort().join('\n') + '\n'); // file, x0, y0, x1, y1; only the file when there is no title
 })();

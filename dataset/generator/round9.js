@@ -99,4 +99,4 @@ const TRAIN = { invoice: 1300, receipt: 700, tax_invoice: 450, passbook: 350, ch
 const COUNTS = Object.fromEntries(Object.keys(LAYOUTS).map((k) => [k, [TRAIN[k], 20, 40, 0, LAYOUTS[k].check ? 40 : 0]]));
 const TITLES = { ...R8.TITLES, invoice: [...KIND.power.bill, ...KIND.water.bill, ['ใบแจ้งหนี้', 'INVOICE']], receipt: [...KIND.power.paid, ...KIND.water.paid] };
 
-module.exports = { LAYOUTS, COUNTS, TITLES, billKind };
+module.exports = { LAYOUTS, COUNTS, TITLES, billKind, marked };

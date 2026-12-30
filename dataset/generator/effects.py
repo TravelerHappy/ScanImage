@@ -3,7 +3,7 @@ usage: python effects.py <cleanDir> <outDir> [--again]
 --again makes a second, different picture of every training document, so the models see one document in several lights.
 The effect mix is the same for every type, so no type can be recognised by its background or lighting."""
 import csv, sys, zlib
-from functools import partial as with_options
+from functools import lru_cache, partial as with_options
 from multiprocessing import Pool
 from pathlib import Path
 import cv2
@@ -184,8 +184,31 @@ def partial(g, doc):
     return doc[y:y + int(h * kh), x:x + int(w * kw)].copy()
 
 
-def close_up(g, doc):
-    """a photo taken too near: one part of the page, often between the title and the foot, sometimes with a strip painted over"""
+@lru_cache(1)
+def tells(clean):
+    """where words stand that tell the type of each sheet (tells.csv of render.js, from round 10 on)"""
+    with open(Path(clean) / "tells.csv") as fh:
+        rows = [r.strip().split(",") for r in fh]
+    return {r[0]: [tuple(map(int, b.split())) for b in r[1:]] for r in rows}
+
+
+def close_up(g, doc, words=()):
+    """a photo taken too near: one part of the page, often between the title and the foot, sometimes with a strip painted over.
+    words: boxes of which at least one must stay whole in the picture; without them any part will do"""
+    h, w = doc.shape[:2]
+    if words:
+        for _ in range(12):
+            part, (x, y) = crop_of(g, doc)
+            if any(a >= x and c <= x + part.shape[1] and b >= y and d <= y + part.shape[0] for a, b, c, d in words):
+                return part
+        a, b, c, d = words[g.integers(0, len(words))]  # none fits: a part around one of the words
+        high, wide = min(h, max(int(h * .35), d - b + 40)), min(w, max(int(w * .7), c - a + 40))
+        y, x = (int(np.clip((p + q - n) / 2, 0, m - n)) for p, q, n, m in ((b, d, high, h), (a, c, wide, w)))
+        return doc[y:y + high, x:x + wide].copy()
+    return crop_of(g, doc)[0]
+
+
+def crop_of(g, doc):
     h, w = doc.shape[:2]
     kh, kw = g.uniform(.3, .65), g.uniform(.45, .95)
     high = min(kh * h, kw * w * g.uniform(.9, 1.7))  # a photo is not a narrow slot
@@ -195,7 +218,58 @@ def close_up(g, doc):
     if g.random() < .3:  # private lines painted over before sending
         a, b = int(g.uniform(0, .5) * len(part)), int(g.uniform(.05, .2) * len(part))
         part[a:a + b, int(g.uniform(0, .5) * part.shape[1]):] = int(g.choice([0, 30, 120, 255]))
-    return part
+    return part, (x, y)
+
+
+def smear(g, img):
+    """private parts wiped over with a finger in a phone app: soft, round-ended strokes in the colours below them"""
+    h, w = img.shape[:2]
+    soft = cv2.GaussianBlur(cv2.resize(img, None, fx=.25, fy=.25, interpolation=cv2.INTER_AREA), (0, 0), max(2, w * g.uniform(.006, .02)))
+    soft = cv2.resize(soft, (w, h), interpolation=cv2.INTER_LINEAR)
+    mask = np.zeros((h, w), np.uint8)
+    for _ in range(int(g.integers(1, 5))):
+        thick, x0, y = int(w * g.uniform(.03, .09)), w * g.uniform(0, .6), h * g.uniform(0, 1)
+        x1 = min(w * .98, x0 + w * g.uniform(.12, .6))
+        for k in range(int(g.integers(1, 6))):  # one or more strokes below each other
+            p = np.stack([np.linspace(x0, x1, 6), y + k * thick * .8 + g.normal(0, thick * .12, 6)], 1).astype(np.int32)
+            cv2.polylines(mask, [p], False, 255, thick, cv2.LINE_AA)
+    m = cv2.GaussianBlur(mask, (0, 0), max(1, w * .002)).astype(np.float32)[..., None] / 255
+    return (soft * m + img * (1 - m)).astype(np.uint8)
+
+
+SKIN = np.float32([[150, 180, 224], [120, 155, 205], [95, 130, 182], [70, 100, 150], [50, 72, 112]])  # from light to dark
+
+
+def hand(g, img):
+    """fingers that hold the sheet: they reach in from one side of the photo, sometimes with the thumb at another place"""
+    h, w = img.shape[:2]
+    tone, side = SKIN[g.integers(0, len(SKIN))] * g.uniform(.75, 1.1), int(g.integers(0, 4))  # left, right, bottom, top
+    size, at, lean = min(h, w) * g.uniform(.05, .085), g.uniform(.15, .75), g.normal(0, .3)
+    nail = tone * .6 + np.float32([190, 190, 215]) * .4 if g.random() < .7 else np.float32(g.uniform(20, 230, 3))
+    fingers = [(at + k * size * 2.1 / (h if side < 2 else w), g.uniform(.12, .42)) for k in range(int(g.integers(1, 5)))]
+    if g.random() < .5:
+        fingers.append((g.uniform(.05, .95), g.uniform(.1, .28)))
+    out = img.astype(np.float32)
+    for pos, reach in fingers:
+        thick, angle = size * g.uniform(.85, 1.2), lean + g.normal(0, .08)
+        way = np.array([[np.cos(angle), np.sin(angle)], [-np.cos(angle), np.sin(angle)], [np.sin(angle), -np.cos(angle)], [np.sin(angle), np.cos(angle)]][side])
+        start = np.array([[0, pos * h], [w, pos * h], [pos * w, h], [pos * w, 0]][side]) - way * thick * 2
+        tip = start + way * (reach * (w if side < 2 else h) + thick * 2)
+        lay, shade, top = (np.zeros((h, w), np.uint8) for _ in range(3))
+        for t in np.linspace(0, 1, 40):  # a finger is a little thinner at the tip
+            p, r = start + (tip - start) * t, thick * (1.12 - .22 * t)
+            cv2.circle(lay, tuple(int(v) for v in p), int(r), 255, -1)
+            cv2.circle(shade, tuple(int(v) for v in p - np.array([-way[1], way[0]]) * r * .3), max(1, int(r * .55)), 255, -1)
+        cv2.ellipse(top, tuple(int(v) for v in tip - way * thick * .15), (int(thick * .6), int(thick * .45)), float(np.degrees(np.arctan2(way[1], way[0]))), 0, 360, 255, -1)
+        soft = lambda m, z: cv2.GaussianBlur(m, (0, 0), max(.8, z)).astype(np.float32)[..., None] / 255
+        out *= 1 - .4 * soft(np.roll(lay, (int(thick * .3), int(thick * .25)), (0, 1)), thick * .3)  # the shadow on the sheet
+        m = soft(lay, thick * .05)
+        skin = tone * (.78 + .3 * soft(shade, thick * .35))
+        if g.random() < .8:
+            n = soft(top, thick * .05)
+            skin = skin * (1 - n) + nail * n
+        out = out * (1 - m) + skin * m
+    return np.clip(out, 0, 255).astype(np.uint8)
 
 
 def one(job, again=False, doc=None):
@@ -211,6 +285,18 @@ def one(job, again=False, doc=None):
         near, far = (p := g.random()) < .45, p > .72
         if near:
             doc = close_up(g, doc)
+    ten = Path(src).name.startswith("r10_")
+    if ten:  # round 10. Only invoices, receipts and tax invoices have many new sheets, so the other types get more close photos, hands and smears:
+        # over the whole training set each of these then says little about the type. In the images for measuring the shares are equal
+        split, label = Path(src).parts[-3:-1]
+        many = split == "train" and label in ("invoice", "receipt", "tax_invoice", "other")
+        close = .5 if many else .95 if split == "train" else .55
+        near, far = (p := g.random()) < close, p > (.97 if split == "train" else .85)
+        touch = .2 if many else .85 if split == "train" else .4
+        if near:
+            doc = close_up(g, doc, tells(Path(src).parents[2]).get("/".join(Path(src).parts[-3:]), ()))
+        if g.random() < touch * .65:
+            doc = smear(g, doc)
     distance = "far" if far else "near" if near else ""
     reach = (.18, .5) if far else (.95, 1.5) if near else None
     # what people send runs from a small saved picture to a sharp phone photo
@@ -224,7 +310,9 @@ def one(job, again=False, doc=None):
     k = size / max(img.shape[:2])
     if k < 1:
         img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
-    if not far and g.random() < .35:
+    if ten and kind == "photo" and not far and g.random() < touch:
+        img = hand(g, img)
+    if not far and g.random() < (.15 if ten else .35):
         img = redact(g, img)
     if kind != "screen":
         if g.random() < .4:
