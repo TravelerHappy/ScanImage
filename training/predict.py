@@ -16,7 +16,7 @@ from pipeline import PAGE_SIZE, STORED_SIZE, clean, page, views  # noqa: F401
 
 MODELS = ("vit", "svm_hog", "rf_hog")
 # ตอบว่า "เอกสารอื่น" เฉพาะเมื่อมั่นใจตั้งแต่ค่านี้ขึ้นไป ไม่อย่างนั้นเอกสารใน 10 ประเภทจะถูกปฏิเสธโดยไม่จำเป็น (เลือกค่าจากชุด val)
-SURE_OTHER = {"vit": 0.0, "svm_hog": 0.36, "rf_hog": 0.0}
+SURE_OTHER = {"vit": 0.0, "svm_hog": 0.4, "rf_hog": 0.0}
 KINDS = ("", "power", "water")  # บิลค่าอะไร ว่างคือไม่ใช่ค่าไฟฟ้าหรือค่าน้ำประปา
 SURE_KIND = .5  # มั่นใจต่ำกว่านี้จะไม่บอกชนิดบิล (เลือกค่าจากชุด val)
 
