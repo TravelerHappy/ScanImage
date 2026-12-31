@@ -57,13 +57,14 @@ def groups(data, rows):
     label = np.array([r["label"] for r in rows])
     hidden = np.array([info.get(r["file"], {}).get("title") == "hidden" for r in rows])  # ชื่อเอกสารถูกตัดหรือบังจนอ่านไม่ได้
     thai, marked = (np.array([info.get(r["file"], {}).get(k) == v for r in rows]) for k, v in (("language", "thai"), ("marked", "1")))
-    far_near = np.array([r["distance"] for r in rows])  # ระยะถ่ายของภาพรอบที่ 9 และ 10
-    group = np.array([sheet_groups(data).get(r["file"], "") for r in rows])  # กลุ่มของภาพรอบที่ 10
+    far_near = np.array([r["distance"] for r in rows])  # ระยะถ่ายของภาพรอบที่ 9 ถึง 11
+    group = np.array([sheet_groups(data).get(r["file"], "") for r in rows])  # กลุ่มของภาพรอบที่ 10 และ 11
     ten, statement = label != "other", np.isin(label, ["bank_statement", "credit_card_statement"])
     return {"round3": ~new & ~newest, "round4": new, "ten_types": ten, "new_statements": newest & statement, "two_titles": newest & ten & ~statement,
-            "near": far_near == "near", "far": far_near == "far", "usual_distance": np.array(["r9_" in r["file"] or "r10_" in r["file"] for r in rows]) & (far_near == ""),
+            "near": far_near == "near", "far": far_near == "far", "usual_distance": np.array([any(k in r["file"] for k in ("r9_", "r10_", "r11_")) for r in rows]) & (far_near == ""),
             "utility_bills": np.array([k != "" for k in bill_kinds(data, rows)]) & (label == "invoice"), "utility_receipts": np.array([k != "" for k in bill_kinds(data, rows)]) & (label == "receipt"),
             "shop_unpaid": (group == "shop") & (label == "invoice"), "shop_paid": (group == "shop") & (label == "receipt"), "look_alike": group == "alike",
+            "till_paid": (group == "till") & (label == "receipt"), "till_unpaid": (group == "till") & (label == "invoice"), "company_papers": group == "english", "stamped_paid": group == "stamped",
             "other": ~ten, "thai": thai & ten, "english": ~thai & ten, "marked": marked & ten,
             "title_seen": ten & ~hidden, "title_hidden": ten & hidden}
 
@@ -78,6 +79,8 @@ def main(data, models, out):
             rows = read_rows(data, "test" if turned else split)
             if split == "train":
                 rows = rows[::TRAIN_STEP]
+            if not rows:  # ชุดเล็กของ demo.py ไม่มีโฟลเดอร์ check
+                continue
             truth = [r["label"] for r in rows]
             probs, told = zip(*pool.map(partial(answer, data=data, models=models), [(r["file"], 1 + i % 3 if turned else 0) for i, r in enumerate(rows)], chunksize=16))
             probs, told, kinds = np.stack(probs), np.array(told), np.array(bill_kinds(data, rows))
