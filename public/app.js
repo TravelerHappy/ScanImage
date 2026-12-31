@@ -96,6 +96,12 @@ async function toSend(file) {
   throw new Error();
 }
 
+// เหตุผลที่ตอบว่าไม่รู้จัก ชื่อตรงกับ why_unknown ใน web/predictor.py
+const WHY = {
+  other: "อาจไม่ใช่เอกสารใน 10 ประเภทที่เว็บนี้รู้จัก",
+  low: "โมเดลมั่นใจไม่พอ ลองถ่ายให้เห็นชื่อเอกสารชัด ๆ ถ้ายังไม่รู้จัก อาจไม่ใช่เอกสารใน 10 ประเภท",
+  alone: "มีโมเดลอื่นตอบไม่ตรงกับคำตอบนี้ ควรตรวจด้วยตาอีกครั้ง",
+};
 const GUESS = 0.25; // เมื่อไม่รู้จักเอกสาร จะบอกประเภทที่ใกล้เคียงก็ต่อเมื่อโมเดลมั่นใจตั้งแต่ค่านี้ขึ้นไป
 
 function showResult(data) {
@@ -103,7 +109,7 @@ function showResult(data) {
   const parts = [];
   const unknown = data.level === "unknown";
   const guess = !unknown || data.predictions[0].probability >= GUESS;
-  if (unknown) parts.push(el("p", "ไม่รู้จักเอกสารนี้แน่ชัด อาจไม่ใช่เอกสารใน 10 ประเภท ควรตรวจด้วยตาอีกครั้ง", "flag"));
+  if (unknown) parts.push(el("p", `ไม่รู้จักเอกสารนี้แน่ชัด ${WHY[data.why] || "ควรตรวจด้วยตาอีกครั้ง"}`, "flag"));
   if (guess) {
     parts.push(el("p", unknown ? "ใกล้เคียงที่สุดคือ" : "เอกสารนี้น่าจะเป็น", "muted"));
     const more = (language) => data.predictions[0][language] + (data.bill ? ` (${data.bill[language]})` : ""); // เช่น ใบแจ้งหนี้ (บิลค่าไฟฟ้า)
