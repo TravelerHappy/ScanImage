@@ -20,3 +20,5 @@ No picture was taken from any website, and no layout copies one. Every name, num
 The last four sources say little about the look of the document, so those layouts come mostly from general knowledge.
 
 The water and electricity bills of round 9 come from general knowledge of what such a bill says (meter number, readings, units, charges, VAT, due date). Their layouts, emblems, watermarks and agency names are invented. No real bill was copied, and no picture was taken from any website.
+
+The till rolls, English sales papers and stamps of rounds 10 and 11 also come from general knowledge of what such papers say. Shops, brands and layouts are invented, the codes to scan are random dots, and no real paper or web picture was copied.

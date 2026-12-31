@@ -15,7 +15,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import app as web  # noqa: E402
 from limits import Visits  # noqa: E402
-from predictor import CLASSES, OTHER, Model, ask_all, level  # noqa: E402
+from predictor import CLASSES, OTHER, Model, ask_all, level, why_unknown  # noqa: E402
 
 
 @pytest.fixture
@@ -108,6 +108,36 @@ def test_hog_models_agreeing_is_weak_when_vit_is_sure_of_another(chosen, vit_top
 def test_vit_and_one_other_agreeing_is_still_unsure():
     answers = {"vit": sure_of(3, 0.9), "svm_hog": sure_of(3, 0.8), "rf_hog": sure_of(5, 0.9)}
     assert level(answers, "vit", 0.5) == level(answers, "svm_hog", 0.5) == "unsure"
+
+
+@pytest.mark.parametrize("top, expected", [(0.9, "unsure"), (0.5, "unsure"), (0.4, "unknown")])
+def test_vit_is_judged_by_its_own_confidence(top, expected):
+    answers = {"vit": sure_of(3, top), "svm_hog": sure_of(5, 0.8), "rf_hog": sure_of(5, 0.8)}
+    assert level(answers, "vit", 0.47) == expected
+
+
+def test_the_reason_for_unknown():
+    answers = {"vit": sure_of(OTHER, 0.9), "svm_hog": sure_of(3, 0.8), "rf_hog": sure_of(5, 0.2)}
+    assert [why_unknown(answers, name, 0.4) for name in answers] == ["other", "alone", "low"]
+
+
+def test_reason_is_sent_only_with_unknown(seen):
+    assert ask(picture())["why"] is None
+    assert ask(picture((100, 200)))["why"] == "low"
+
+
+@pytest.mark.parametrize("size, word", [((60, 40), "เล็กเกินไป"), ((2000, 100), "ยาวหรือแคบ"), ((100, 2000), "ยาวหรือแคบ")])
+def test_tiny_and_very_long_images_get_a_reason(seen, size, word):
+    answer = send(picture(size))
+    assert answer.status_code == 400 and word in answer.json()["error"]
+    assert not seen
+
+
+def test_16_bit_grey_png_keeps_its_greys(seen):
+    out = io.BytesIO()
+    Image.new("I;16", (300, 200), 30000).save(out, "PNG")
+    assert send(out.getvalue()).status_code == 200
+    assert seen[0].mode == "RGB" and seen[0].getpixel((5, 5)) == (117, 117, 117)
 
 
 @pytest.mark.parametrize("others", [[OTHER, OTHER], [OTHER, 3], [3, 3]])

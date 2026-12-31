@@ -64,17 +64,25 @@ SURE_VIT = 0.70
 def level(answers, chosen, threshold):
     """answers คือ {ชื่อโมเดล: ความน่าจะเป็น}
     clear ทุกโมเดลตอบตรงกัน, unsure เห็นด้วยแค่บางตัว
-    unknown ตอบว่าเป็นเอกสารอื่น ไม่มีตัวไหนยืนยัน หรือมั่นใจต่ำกว่าเกณฑ์"""
+    unknown ตอบว่าเป็นเอกสารอื่น ไม่มีตัวไหนยืนยัน หรือมั่นใจต่ำกว่าเกณฑ์
+    ViT แม่นกว่าอีกสองตัวมาก จึงดูแค่ความมั่นใจของตัวเอง ถ้ารอให้อีกสองตัวยืนยันด้วย จะเตือนทั้งที่ตอบถูกบ่อยเกินไป"""
     tops = {name: max(range(len(a)), key=lambda i: a[i]) for name, a in answers.items()}
     top, others = tops[chosen], [name for name in answers if name != chosen]
     agree = [name for name in others if tops[name] == top]
-    if top == OTHER or answers[chosen][top] < threshold or (others and not agree):
+    if top == OTHER or answers[chosen][top] < threshold or (chosen != "vit" and others and not agree):
         return "unknown"
     if len(agree) == len(others):
         return "clear"
     if "vit" in others and "vit" not in agree and max(answers["vit"]) >= SURE_VIT:
         return "unknown"
     return "unsure"
+
+
+def why_unknown(answers, chosen, threshold):
+    """เหตุผลที่บอกว่าไม่รู้จัก ให้หน้าเว็บเลือกคำพูดให้ตรง
+    other โมเดลมองว่าเป็นเอกสารอื่น, low มั่นใจต่ำกว่าเกณฑ์, alone ไม่มีโมเดลอื่นตอบตรงกัน"""
+    top = max(range(len(answers[chosen])), key=lambda i: answers[chosen][i])
+    return "other" if top == OTHER else "low" if answers[chosen][top] < threshold else "alone"
 
 
 def _loader(name):

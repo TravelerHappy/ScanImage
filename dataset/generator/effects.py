@@ -297,6 +297,14 @@ def one(job, again=False, doc=None):
             doc = close_up(g, doc, tells(Path(src).parents[2]).get("/".join(Path(src).parts[-3:]), ()))
         if g.random() < touch * .65:
             doc = smear(g, doc)
+    eleven = Path(src).name.startswith("r11_")
+    if eleven:  # round 11: most sheets at the usual distance, with the same shares for every type
+        near, far = (p := g.random()) < .3, p > .9
+        touch = .2
+        if near:
+            doc = close_up(g, doc, tells(Path(src).parents[2]).get("/".join(Path(src).parts[-3:]), ()))
+        if g.random() < touch * .65:
+            doc = smear(g, doc)
     distance = "far" if far else "near" if near else ""
     reach = (.18, .5) if far else (.95, 1.5) if near else None
     # what people send runs from a small saved picture to a sharp phone photo
@@ -310,9 +318,9 @@ def one(job, again=False, doc=None):
     k = size / max(img.shape[:2])
     if k < 1:
         img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
-    if ten and kind == "photo" and not far and g.random() < touch:
+    if (ten or eleven) and kind == "photo" and not far and g.random() < touch:
         img = hand(g, img)
-    if not far and g.random() < (.15 if ten else .35):
+    if not far and g.random() < (.15 if ten or eleven else .35):
         img = redact(g, img)
     if kind != "screen":
         if g.random() < .4:

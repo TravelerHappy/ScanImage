@@ -140,7 +140,8 @@ def fit_words(name, hogs, empty, y):
     t, g = time.time(), np.random.default_rng(0)
     half, out, models = g.permutation(len(y)) % 2, [np.zeros((len(y), 2 * len(CLASSES)), np.float32) for _ in hogs], []
     for h in (0, 1):
-        mine, other, each = np.flatnonzero(half == h), np.flatnonzero(half != h), WORD_LINES[name] // len(hogs)
+        mine, other = np.flatnonzero(half == h), np.flatnonzero(half != h)
+        each = min(WORD_LINES[name] // len(hogs), *((~e[mine]).sum() for e in empty))  # ชุดเล็กมีบรรทัดไม่ถึงที่กำหนด
         x, labels = np.empty((each * len(hogs), hogs[0].shape[-1]), np.float32), []
         for k in range(len(hogs)):
             doc, line = np.nonzero(~empty[k][mine])

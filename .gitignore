@@ -17,6 +17,7 @@ training/runs/
 
 # ภาพที่เตรียมไว้สำหรับเทรน สร้างใหม่ได้
 training/prep/
+training/demo/
 dataset/generator/titles/
 
 # ไฟล์ที่ Vercel สร้างตอนลองในเครื่อง และโมเดลฉบับเต็มที่เว็บไม่ใช้

@@ -25,10 +25,11 @@ if ON_VERCEL:  # มี 1 คอร์และโควตาเวลา CPU �
     os.environ.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
 
 import cv2  # noqa: E402
+import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).parent))  # บน Vercel ไฟล์นี้ถูกเรียกจากโฟลเดอร์นอก
 from limits import Visits  # noqa: E402
-from predictor import CLASSES, ask_all, load_models  # noqa: E402
+from predictor import CLASSES, ask_all, load_models, why_unknown  # noqa: E402
 
 if ON_VERCEL:
     cv2.setNumThreads(1)
@@ -36,6 +37,8 @@ if ON_VERCEL:
 MAX_BYTES = 10 * 1024 * 1024  # ไฟล์ที่ผู้ใช้เลือกได้
 SEND_BYTES = 4_000_000  # ไฟล์ที่ส่งมาถึงเว็บได้ Vercel รับไม่เกิน 4.5 MB รูปที่ใหญ่กว่านี้หน้าเว็บจะย่อก่อนส่ง
 MAX_PIXELS = 60_000_000  # กันรูปที่ไฟล์เล็กแต่ขยายแล้วกินหน่วยความจำมาก
+LEAST_SIDE = 200  # ด้านยาวของรูปสั้นกว่านี้ ตัวหนังสือบนเอกสารอ่านไม่ออกแล้ว
+MOST_LONG = 12  # รูปที่ยาวเป็นแถบเกินกี่เท่าของความกว้าง เมื่อย่อแล้วจะไม่เหลืออะไรให้อ่าน
 KEEP_PIXELS = 16_000_000  # รูปละเอียดกว่านี้ถูกย่อทันทีที่เปิด รูปจากกล้องมือถือทั่วไป (12 ล้านจุด) ไม่ถูกย่อ
 MOST_INSIDE = 8  # จำนวนรูปที่รับไว้พร้อมกัน รวมรูปที่กำลังตรวจ เกินนี้ให้รอแล้วลองใหม่
 PUBLIC = Path(__file__).parent.parent / "public"
@@ -73,6 +76,13 @@ def open_image(data: bytes) -> Image.Image:
             pixels = image.width * image.height
             if pixels > MAX_PIXELS:
                 raise BadImage("รูปมีความละเอียดสูงเกินไป ลองย่อรูปแล้วเลือกใหม่")
+            short, long = sorted(image.size)
+            if long < LEAST_SIDE:
+                raise BadImage(f"รูปเล็กเกินไป ({image.width}×{image.height} จุด) ตัวหนังสืออ่านไม่ออก ลองใช้รูปต้นฉบับหรือถ่ายใหม่")
+            if long > MOST_LONG * short:
+                raise BadImage("รูปยาวหรือแคบเกินไป ลองตัดให้เหลือเฉพาะช่วงที่เห็นชื่อเอกสารแล้วเลือกใหม่")
+            if image.mode.startswith("I"):  # PNG ขาวดำ 16 บิตจากเครื่องสแกน ถ้าแปลงตรง ๆ จะกลายเป็นสีขาวทั้งรูป
+                image = Image.fromarray((np.asarray(image) >> 8).astype(np.uint8))
             if pixels > KEEP_PIXELS:
                 k = (KEEP_PIXELS / pixels) ** 0.5
                 small = max(1, int(image.width * k)), max(1, int(image.height * k))
@@ -100,11 +110,14 @@ def classify(data: bytes) -> dict:
     answers = ask_all(models, image)
     elapsed = time.perf_counter() - start
 
+    every = {name: a[0] for name, a in answers.items()}
+
     def tell(name, probabilities, level, bill):
         order = sorted(range(len(CLASSES)), key=lambda i: -probabilities[i])
         return {
             "model_name": models[name].name,
             "level": level,
+            "why": why_unknown(every, name, models[name].threshold) if level == "unknown" else None,
             "bill": bill,
             "predictions": [{**CLASSES[i], "probability": float(probabilities[i])} for i in order],
         }
@@ -169,7 +182,12 @@ if PUBLIC.is_dir():  # บน Vercel ไม่มีโฟลเดอร์น�
     app.mount("/", StaticFiles(directory=PUBLIC, html=True), name="public")
 
 if __name__ == "__main__":
+    import threading
+    import webbrowser
+
     import uvicorn
 
+    if "--open" in sys.argv:  # ถึงบรรทัดนี้โมเดลโหลดเสร็จแล้ว รออีก 1 วินาทีให้เว็บเริ่มรับ แล้วจึงเปิดเบราว์เซอร์
+        threading.Timer(1, webbrowser.open, ["http://127.0.0.1:8000"]).start()
     # 127.0.0.1 คือเปิดได้จากเครื่องนี้เท่านั้น ส่วน access_log ปิดไว้เพราะเก็บ IP ของผู้ใช้
     uvicorn.run(app, host="127.0.0.1", port=8000, access_log=False)

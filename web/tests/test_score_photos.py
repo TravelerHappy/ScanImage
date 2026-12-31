@@ -32,7 +32,7 @@ def models():
 
 @pytest.fixture
 def folder(tmp_path):
-    for name, size in {"03_invoice/secret name.jpg": (50, 90), "03_invoice/b.PNG": (90, 50), "cheque/x.jpg": (90, 50), "notes/y.jpg": (9, 9)}.items():
+    for name, size in {"03_invoice/secret name.jpg": (250, 450), "03_invoice/b.PNG": (450, 250), "cheque/x.jpg": (450, 250), "notes/y.jpg": (9, 9)}.items():
         (tmp_path / name).parent.mkdir(exist_ok=True)
         Image.new("RGB", size, "red").save(tmp_path / name)
     (tmp_path / "cheque" / "z.jpg").write_bytes(b"not a picture")
@@ -66,8 +66,8 @@ def test_report_has_no_file_names(models, folder):
 
 def test_heic_photo_opens(tmp_path):
     heif = pytest.importorskip("pillow_heif")
-    heif.from_pillow(Image.new("RGB", (64, 48), "red")).save(tmp_path / "a.heic")
-    assert s.read(tmp_path / "a.heic").size == (64, 48)
+    heif.from_pillow(Image.new("RGB", (640, 480), "red")).save(tmp_path / "a.heic")
+    assert s.read(tmp_path / "a.heic").size == (640, 480)
 
 
 def test_missing_and_empty_folders(tmp_path):
