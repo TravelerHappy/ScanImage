@@ -45,13 +45,15 @@ class Model:
         self.ready = self.classifier is not None
 
 
-def ask_all(models, chosen, image):
-    """ให้ทุกโมเดลที่พร้อมใช้ดูรูปเดียวกัน คืนคำตอบของโมเดลที่เลือก ระดับความแน่ใจ และชนิดของบิล (None ถ้าไม่ใช่บิลค่าน้ำหรือค่าไฟ)"""
-    prepared = chosen.classifier.prepare(image)
-    answers = {name: m.classifier.answer(*prepared) for name, m in models.items() if m.ready}
-    answer = answers[chosen.id]
-    kind = chosen.classifier.kind(*prepared) if max(range(len(answer)), key=lambda i: answer[i]) == INVOICE else ""
-    return answer, level(answers, chosen.id, chosen.threshold), BILLS.get(kind)
+def ask_all(models, image):
+    """ให้ทุกโมเดลที่พร้อมใช้ดูรูปเดียวกัน คืน {ชื่อโมเดล: (คำตอบ, ระดับความแน่ใจ, ชนิดของบิล)} ชนิดของบิลเป็น None ถ้าไม่ใช่บิลค่าน้ำหรือค่าไฟ"""
+    ready = {name: m for name, m in models.items() if m.ready}
+    first = next(iter(ready.values())).classifier
+    prepared = first.prepare(image)
+    answers = {name: m.classifier.answer(*prepared) for name, m in ready.items()}
+    invoice = {name for name, a in answers.items() if max(range(len(a)), key=lambda i: a[i]) == INVOICE}
+    bill = BILLS.get(first.kind(*prepared)) if invoice else None  # ทุกโมเดลใช้ตัวบอกชนิดบิลตัวเดียวกัน
+    return {name: (answers[name], level(answers, name, m.threshold), bill if name in invoice else None) for name, m in ready.items()}
 
 
 # SVM และ Random Forest ใช้ HOG เหมือนกันจึงมักผิดตามกัน การที่สองตัวนี้เห็นตรงกันจึงเป็นหลักฐานที่อ่อน

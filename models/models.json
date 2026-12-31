@@ -64,14 +64,14 @@
   },
   "svm_hog": {
    "name": "SVM + HOG",
-   "file": "svm_hog.joblib",
+   "file": "svm_hog.npz",
    "test_accuracy": 0.816,
    "unseen_layout_accuracy": 0.768,
    "ms_per_image": 953.6
   },
   "rf_hog": {
    "name": "Random Forest + HOG",
-   "file": "rf_hog.joblib",
+   "file": "rf_hog.npz",
    "test_accuracy": 0.753,
    "unseen_layout_accuracy": 0.744,
    "ms_per_image": 986.1
@@ -81,9 +81,6 @@
  "versions": {
   "numpy": "2.5.5",
   "opencv-python-headless": "5.1.0.95",
-  "scikit-image": "0.26.0",
-  "scikit-learn": "1.10.0",
-  "onnxruntime": "1.32.0",
-  "joblib": "1.6.0"
+  "onnxruntime": "1.32.0"
  }
 }

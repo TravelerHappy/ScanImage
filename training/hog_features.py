@@ -1,26 +1,48 @@
 """HOG: สรุปทิศทางของเส้นและขอบในแต่ละช่องของภาพเป็นตัวเลข (คำนวณด้วยสูตรตายตัว ไม่ได้เรียนรู้ และไม่ใช่ CNN)"""
 import cv2
 import numpy as np
-from skimage.feature import hog
-from sklearn.calibration import CalibratedClassifierCV
-from sklearn.svm import SVC
 
 from common import letterbox
 
 HOG_CONFIG = dict(size=256, cell=32)  # เลือกจากคะแนนชุด val และการกันหน้าตาไว้ 1 แบบจากชุด train
+LINE_CELL = 8  # ขนาดช่องของ HOG ในบรรทัดตัวหนังสือ
 TITLE_SCALE = 2.5  # น้ำหนักของคะแนนจากตัวหนังสือเทียบกับ HOG มีผลกับ SVM เท่านั้น
+
+
+def hog(images, cell, root=False):
+    """HOG ของภาพขาวดำขนาดเท่ากันหลายภาพพร้อมกัน (จำนวน, สูง, กว้าง) ได้ค่าเท่ากับ hog ของ scikit-image แต่ใช้แค่ numpy และเร็วกว่า
+    1. แต่ละจุดเปลี่ยนความสว่างไปทางไหนและแรงแค่ไหน 2. แต่ละช่องขนาด cell รวมแรงแยกตาม 9 ทิศ
+    3. ปรับความเข้มทีละกลุ่ม 2 x 2 ช่อง (L2-Hys) แสงที่ต่างกันจึงมีผลน้อยลง"""
+    x = images.astype(np.float64)
+    if root:
+        x = np.sqrt(x)
+    n, h, w = x.shape
+    rows, cols = h // cell, w // cell
+    down, right = np.zeros_like(x), np.zeros_like(x)
+    down[:, 1:-1] = x[:, 2:] - x[:, :-2]
+    right[:, :, 1:-1] = x[:, :, 2:] - x[:, :, :-2]
+    at = np.flatnonzero((down != 0) | (right != 0))  # จุดที่ความสว่างไม่เปลี่ยนมีแรงเป็น 0 ข้ามได้
+    down, right = down.ravel()[at], right.ravel()[at]
+    way = np.minimum(np.rad2deg(np.arctan2(down, right)) % 180 // 20, 8).astype(np.int64)
+    image, y, z = at // (h * w), at // w % h // cell, at % w // cell
+    inside = (y < rows) & (z < cols)
+    place = ((image * rows + y) * cols + z) * 9 + way
+    cells = np.bincount(place[inside], np.hypot(down, right)[inside], n * rows * cols * 9).reshape(n, rows, cols, 9) / cell ** 2
+    blocks = np.stack([np.stack([cells[:, i:rows - 1 + i, j:cols - 1 + j] for j in (0, 1)], 3) for i in (0, 1)], 3)  # (ภาพ, กลุ่ม, กลุ่ม, 2, 2, 9)
+
+    def even(b):
+        return b / np.sqrt(np.square(b).sum((3, 4, 5), keepdims=True) + 1e-10)
+    return even(np.minimum(even(blocks), .2)).reshape(n, -1).astype(np.float32)
 
 
 def features(img, size, cell):
     """HOG ของทั้งหน้า img: ภาพ BGR ขนาดใดก็ได้"""
-    gray = cv2.cvtColor(letterbox(img, size), cv2.COLOR_BGR2GRAY)
-    return hog(gray, orientations=9, pixels_per_cell=(cell, cell), cells_per_block=(2, 2),
-               block_norm="L2-Hys", transform_sqrt=True).astype(np.float32)
+    return hog(cv2.cvtColor(letterbox(img, size), cv2.COLOR_BGR2GRAY)[None], cell, root=True)[0]
 
 
 def line_hog(line):
     """HOG ของหนึ่งบรรทัดจาก lines.py"""
-    return hog(line, orientations=9, pixels_per_cell=(8, 8), cells_per_block=(2, 2), block_norm="L2-Hys").astype(np.float32)
+    return hog(line[None], LINE_CELL)[0]
 
 
 def title_scores(reader, hogs, empty):
@@ -52,31 +74,6 @@ def word_scores(readers, hogs, empty):
 def join(page_hog, text, scale):
     """ต่อ HOG ของทั้งหน้ากับคะแนนจากตัวหนังสือ (ชื่อเอกสารและคำในเนื้อหา) เป็นแถวเดียว"""
     return np.hstack([page_hog, text * scale]).astype(np.float32)
-
-
-def quick(model):
-    """ให้ SVM ทุกตัวในโมเดลคำนวณด้วยการคูณเมทริกซ์ แทนการวนทีละ support vector ของ scikit-learn สูตรเดียวกัน คำตอบเท่าเดิม แต่เร็วกว่าราว 4 เท่า"""
-    if isinstance(model, SVC):
-        s, gamma, coef = model.support_vectors_, model._gamma, model._dual_coef_
-        length, ends, n = (s * s).sum(1), np.r_[0, np.cumsum(model._n_support)], len(model.classes_)
-
-        def decide(x):
-            near = np.exp(-gamma * np.maximum((x * x).sum(1)[:, None] + length - 2 * x @ s.T, 0))
-            part = [near[:, a:b] @ coef[:, a:b].T for a, b in zip(ends[:-1], ends[1:])]  # ประเภทละชุด (ภาพ, คู่แข่ง)
-            return np.stack([part[i][:, j - 1] + part[j][:, i] for i in range(n) for j in range(i + 1, n)], 1) + model._intercept_
-        model._dense_decision_function = decide
-    elif isinstance(model, (list, tuple)):
-        for m in model:
-            quick(m)
-    elif isinstance(model, SureSVM):
-        quick(model.model)
-    elif isinstance(model, CalibratedClassifierCV):
-        for m in model.calibrated_classifiers_:
-            quick(m.estimator)
-    elif hasattr(model, "steps"):
-        for _, m in model.steps:
-            quick(m)
-    return model
 
 
 class SureSVM:

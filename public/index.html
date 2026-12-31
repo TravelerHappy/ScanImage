@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ScanImage: เอกสารนี้คือเอกสารอะไร</title>
 <meta name="description" content="อัปโหลดรูปเอกสารการเงิน เลือกโมเดล แล้วดูว่าเป็นเอกสารประเภทไหน">
-<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header class="top">
@@ -29,7 +29,7 @@
     </label>
     <div class="trayfoot">
       <button type="button" class="quiet" id="clear" hidden>เอารูปออก</button>
-      <p id="privacy"><strong>เราไม่เก็บรูปของคุณ</strong> ระบบอ่านรูปในหน่วยความจำแล้วทิ้งทันทีหลังตอบ ไม่บันทึกลงดิสก์และไม่นำไปเทรนต่อ แนะนำให้ปิดชื่อ เลขบัญชี และเลขบัตรก่อนอัปโหลด</p>
+      <p id="privacy"><strong>เราไม่เก็บรูปของคุณ</strong> ระบบอ่านรูปในหน่วยความจำแล้วทิ้งทันทีหลังตอบ ไม่บันทึกลงดิสก์และไม่นำไปเทรนต่อ ถ้าเปิดผ่านอินเทอร์เน็ต เว็บนี้อยู่บน Vercel ซึ่งบันทึกข้อมูลการเข้าเว็บทั่วไป เช่น เวลาและเบราว์เซอร์ที่ใช้ แนะนำให้ปิดชื่อ เลขบัญชี และเลขบัตรก่อนอัปโหลด</p>
     </div>
   </section>
 
@@ -37,7 +37,7 @@
     <form id="form">
       <fieldset>
         <legend>2. เลือกโมเดล</legend>
-        <div id="models"><p class="muted">กำลังโหลดรายชื่อโมเดล</p></div>
+        <div id="models"><p class="muted">กำลังเตรียมโมเดล ครั้งแรกอาจใช้เวลาประมาณ 10 วินาที</p></div>
       </fieldset>
       <button type="submit" id="go" disabled>ตรวจเอกสาร</button>
       <p class="why" id="why">เลือกรูปก่อน แล้วจึงกดตรวจ</p>
@@ -52,6 +52,6 @@
   <ul id="classes"></ul>
   <p class="muted">โมเดลที่เหลือจะช่วยตรวจอยู่เบื้องหลัง ถ้าไม่มีตัวไหนเห็นด้วย หรือรูปดูเป็นเอกสารประเภทอื่น ระบบจะบอกว่าไม่รู้จัก แต่บางรูปที่ไม่ใช่เอกสารใน 10 ประเภทนี้ก็ยังอาจได้คำตอบผิด โมเดลเรียนจากภาพเอกสารจำลอง ผลกับเอกสารจริงจึงอาจคลาดเคลื่อน</p>
 </section>
-<script src="/static/app.js"></script>
+<script src="/app.js"></script>
 </body>
 </html>

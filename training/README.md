@@ -185,7 +185,8 @@ ViT เรียนจำนวนครั้งเท่ากันทุก�
     python export_onnx.py runs ../models
     python prepare.py <financial-documents> prep <second-photos>
     python prepare_lines.py <titles> prep
-    python train_classic.py prep ../models
+    python train_classic.py prep runs
+    python pack.py runs ../models
     python train_reader.py prep runs 22
     python train_vit.py prep runs
     python train_orient.py <financial-documents> prep runs
@@ -194,6 +195,8 @@ ViT เรียนจำนวนครั้งเท่ากันทุก�
     python evaluate.py <financial-documents> ../models results
     python handoff.py <financial-documents> ../models results/results.json
     python ../web/set_thresholds.py <financial-documents>
+
+`pack.py` ย่อ SVM และ Random Forest เป็นไฟล์ `.npz` ที่เว็บใช้ และหยุดถ้าคำตอบไม่เท่ากับโมเดลเดิม ไฟล์ `.joblib` ใน `runs` ไม่ต้องขึ้น GitHub
 
 ขั้นหากระดาษต้องเทรนก่อน เพราะ `prepare.py` ใช้ตัดกระดาษออกจากภาพถ่าย `<second-photos>` คือภาพถ่ายแบบที่สองของเอกสารเทรน (`effects.py --again`) ส่วน `<clean>` คือภาพก่อนใส่ฉากหลังที่ `render.js` สร้าง ทั้งหมดใช้ราว 9 ชั่วโมงบน CPU 4 คอร์ ส่วนใหญ่คือ ViT
 

@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const state = { file: null, url: null, maxBytes: 10 * 1024 * 1024, busy: null };
+const state = { file: null, url: null, answers: null, maxBytes: 10 * 1024 * 1024, sendBytes: 4e6, sendPixels: 16e6, busy: null };
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -37,7 +37,7 @@ function showError(message) {
 function clearFile() {
   if (state.busy) state.busy.abort();
   if (state.url) URL.revokeObjectURL(state.url);
-  state.file = state.url = null;
+  state.file = state.url = state.answers = null;
   $("file").value = "";
   $("preview").hidden = true;
   $("preview").removeAttribute("src");
@@ -75,6 +75,27 @@ function percent(p) {
   return Math.round(p * 100) + "%";
 }
 
+// รูปที่ใหญ่เกินกว่าที่เว็บรับได้ จะถูกย่อในเครื่องของผู้ใช้ก่อนส่ง
+async function toSend(file) {
+  if (file.size <= state.sendBytes) return file;
+  const image = $("preview");
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  let scale = Math.min(1, Math.sqrt(state.sendPixels / (image.naturalWidth * image.naturalHeight)));
+  for (const quality of [0.92, 0.85, 0.85, 0.8, 0.8]) {
+    canvas.width = Math.floor(image.naturalWidth * scale);
+    canvas.height = Math.floor(image.naturalHeight * scale);
+    const pen = canvas.getContext("2d");
+    pen.fillStyle = "white"; // ส่วนที่โปร่งใสเป็นกระดาษขาว
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const small = await new Promise((done) => canvas.toBlob(done, "image/jpeg", quality));
+    if (small && small.size <= state.sendBytes) return small;
+    if (quality < 0.9) scale *= 0.8;
+  }
+  throw new Error();
+}
+
 const GUESS = 0.25; // เมื่อไม่รู้จักเอกสาร จะบอกประเภทที่ใกล้เคียงก็ต่อเมื่อโมเดลมั่นใจตั้งแต่ค่านี้ขึ้นไป
 
 function showResult(data) {
@@ -100,11 +121,15 @@ function showResult(data) {
     list.append(row);
   }
   if (guess) parts.push(list);
-  parts.push(el("p", `ตรวจด้วย ${data.model_name} ใช้เวลา ${data.milliseconds} มิลลิวินาที รวมเวลาที่โมเดลอื่นช่วยตรวจ เปอร์เซ็นต์คือความมั่นใจของโมเดล ไม่ใช่โอกาสที่จะถูก และเทียบข้ามโมเดลไม่ได้`, "muted"));
+  parts.push(el("p", `ตรวจด้วย ${data.model_name} ใช้เวลา ${data.milliseconds} มิลลิวินาที รวมทุกโมเดล เปอร์เซ็นต์คือความมั่นใจของโมเดล ไม่ใช่โอกาสที่จะถูก และเทียบข้ามโมเดลไม่ได้`, "muted"));
   box.replaceChildren(...parts);
   box.hidden = false;
   box.focus({ preventScroll: true });
   box.scrollIntoView({ block: "nearest" });
+}
+
+function showChosen() {
+  showResult({ milliseconds: state.answers.milliseconds, ...state.answers.answers[chosenModel().value] });
 }
 
 async function loadModels() {
@@ -112,6 +137,8 @@ async function loadModels() {
   if (!response.ok) throw new Error();
   const data = await response.json();
   state.maxBytes = data.max_bytes;
+  state.sendBytes = data.send_bytes;
+  state.sendPixels = data.send_pixels;
 
   $("models").replaceChildren(...data.models.map((model) => {
     const label = el("label", undefined, "model");
@@ -121,8 +148,7 @@ async function loadModels() {
     input.value = model.id;
     input.disabled = !model.ready;
     input.addEventListener("change", () => {
-      if (state.busy) state.busy.abort();
-      hideResult(); // ผลเดิมเป็นของโมเดลก่อนหน้า
+      hideResult(); // ผลเดิมเป็นของโมเดลก่อนหน้า ถ้ากำลังตรวจอยู่ ผลที่ได้จะแสดงตามโมเดลที่เลือกล่าสุด
       updateButton();
     });
     const notes = [model.ready ? model.summary : "ยังไม่พร้อมใช้ เพราะโหลดไฟล์โมเดลไม่ได้"];
@@ -159,23 +185,36 @@ for (const name of ["dragover", "drop"]) window.addEventListener(name, (event) =
 $("form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!state.file || !chosenModel() || state.busy) return;
+  hideResult();
+  if (state.answers) { // รูปนี้ทุกโมเดลตรวจไว้แล้วตั้งแต่ครั้งแรก
+    showChosen();
+    return;
+  }
   const controller = new AbortController();
   state.busy = controller;
-  hideResult();
   updateButton();
   try {
+    let body;
+    try {
+      body = await toSend(state.file);
+    } catch {
+      if (!controller.signal.aborted) showError("เปิดรูปนี้ไม่ได้ ไฟล์อาจเสีย ลองใช้รูปอื่น");
+      return;
+    }
     // ส่งเฉพาะเนื้อรูป ไม่ส่งชื่อไฟล์ เพราะชื่อไฟล์อาจมีข้อมูลส่วนตัว
-    const response = await fetch("/api/predict?model=" + encodeURIComponent(chosenModel().value), {
+    const response = await fetch("/api/predict", {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
-      body: state.file,
+      body,
       signal: controller.signal,
     });
-    const data = await response.json();
-    if (response.ok) showResult(data);
-    else showError(data.error || "ระบบมีปัญหา ลองใหม่อีกครั้ง");
+    const data = await response.json().catch((problem) => { if (controller.signal.aborted) throw problem; return {}; });
+    if (response.ok && data.answers) {
+      state.answers = data;
+      showChosen();
+    } else showError(data.error || "ระบบมีปัญหา ลองใหม่อีกครั้ง");
   } catch (error) {
-    if (error.name !== "AbortError") showError("ติดต่อระบบไม่ได้ ตรวจว่าหน้าต่างที่เปิดเว็บยังทำงานอยู่ แล้วลองใหม่");
+    if (error.name !== "AbortError") showError("ติดต่อระบบไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่ ถ้าเปิดเว็บจากเครื่องตัวเอง ดูว่าหน้าต่างสีดำยังเปิดอยู่");
   } finally {
     state.busy = null;
     updateButton();
