@@ -5,6 +5,7 @@
 // --round 8 draws round8.js: sheets seen in daily use (cash bills, till rolls, rent bills, open passbooks) and another folder "check".
 // --round 9 draws round9.js: water and electricity bills, watermarks of invented agencies, and one more "check". kinds.csv says what each bill is for.
 // --round 10 draws round10.js: shop bills to pay by scanning a code, look-alike sales papers, and another "check". groups.csv says which group a sheet is from.
+// --round 11 draws round11.js: paid till rolls next to unpaid ones, English sales papers, stamped invoices, and another "check".
 // Without --round it draws the round 3 set. With --round 4 it draws the additional layouts, watermarks and stamps in round4.js.
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
@@ -30,7 +31,7 @@ function titleBox(words) { // runs in the page: the marked title, or else the la
   q.selectNodeContents(best); const b = q.getBoundingClientRect();
   return [b.left, b.top, b.right, b.bottom].map(Math.round);
 }
-// Where words stand that tell the type, title or not. effects.py keeps at least one of them in view when it photographs a sheet of round 10 too near:
+// Where words stand that tell the type, title or not. effects.py keeps at least one of them in view when it photographs a sheet of round 10 or 11 too near:
 // a strip of bare paper or numbers fits several types and would teach the wrong thing.
 const TELL = {
   invoice: 'ใบแจ้ง|ใบวางบิล|ใบเรียกเก็บ|บิล|INVOICE|BILL|ต้องชำระ|ยอดชำระ|ค้างชำระ|ครบกำหนด|โปรดชำระ|กรุณาชำระ|(สแกน|QR|พร้อมเพย์).*(จ่าย|ชำระ)|ชำระ(เงิน)?(ผ่าน|ด้วย) QR|TO PAY|AMOUNT DUE|DUE DATE|PAY (BY|WITH|HERE|BEFORE|AT)|NOT PAID|UNPAID|ยังไม่ได้ชำระ|พร้อมเพย์|PROMPT ?PAY|QR PAYMENT|โอนเข้าบัญชี', receipt: 'ใบเสร็จ|ใบรับเงิน|บิลเงินสด|RECEIPT|CASH|ได้รับเงิน|รับชำระ|ได้รับชำระ|ชำระแล้ว|ชำระเงินแล้ว|เงินสด|เงินทอน|PAID|CHANGE|RECEIVED|บัตรเครดิต',
@@ -85,15 +86,19 @@ const css = [...FONTS, ...HAND, ...MONO].map(face).join('') + `*{box-sizing:bord
       if (unpaid(j, html)) continue;
       const file = `${j.split}/${j.t}/${R ? prefix + '_' : ''}${String(j.i).padStart(4, '0')}_L${j.layout}.jpg`;
       boxes.push([file, ...(await page.evaluate((w) => titleBox(w), WORDS[j.t]))].join(','));
-      if (+round >= 10 && TELL[j.t]) tells.push([file, ...(await page.evaluate((w) => tellBoxes(w), TELL[j.t]))].join(','));
+      if (+round >= 9 && TELL[j.t]) tells.push([file, ...(await page.evaluate((w) => tellBoxes(w), TELL[j.t]))].join(','));
       await page.screenshot({ path: path.join(out, file), type: 'jpeg', quality: 92, clip: { x: 0, y: 0, ...box }, fullPage: true });
       if (next % 1000 === 0) console.log(next, '/', jobs.length);
     }
   };
   await Promise.all([1, 2, 3, 4].map(worker));
   await browser.close();
-  if (kinds.length) fs.writeFileSync(path.join(out, 'kinds.csv'), 'file,kind\n' + kinds.sort().join('\n') + '\n');
-  if (tells.length) fs.writeFileSync(path.join(out, 'tells.csv'), tells.sort().join('\n') + '\n'); // file, then a box for each telling word
-  if (groups.length) fs.writeFileSync(path.join(out, 'groups.csv'), 'file,group\n' + groups.sort().join('\n') + '\n');
+  const add = (name, head, lines) => { // several rounds are drawn into one folder, so lines of earlier rounds stay
+    const f = path.join(out, name), old = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').slice(head ? 1 : 0) : [];
+    if (lines.length) fs.writeFileSync(f, [...(head ? [head] : []), ...new Set([...old, ...lines].sort())].join('\n') + '\n');
+  };
+  add('kinds.csv', 'file,kind', kinds);
+  add('tells.csv', '', tells); // file, then a box for each telling word
+  add('groups.csv', 'file,group', groups);
   fs.appendFileSync(path.join(out, 'title_boxes.csv'), boxes.sort().join('\n') + '\n'); // file, x0, y0, x1, y1; only the file when there is no title
 })();

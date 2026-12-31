@@ -47,7 +47,7 @@ def main(data, prep, runs):
     def summaries(lines):
         with torch.no_grad():
             part = lambda v: model.reader.summary(torch.from_numpy(np.ascontiguousarray(v)).float().flatten(0, 1) / 255).unflatten(0, v.shape[:2])
-            return torch.cat([part(v) for v in np.array_split(lines, len(lines) // 32)]), torch.from_numpy(lines.any((2, 3))).float()[..., None]
+            return torch.cat([part(v) for v in np.array_split(lines, max(1, len(lines) // 32))]), torch.from_numpy(lines.any((2, 3))).float()[..., None]
 
     read, found = map(torch.cat, zip(*(summaries(np.load(prep / f"train_{size}lines.npy", mmap_mode="r")[use]) for size in ("", "small_"))))
     train(model, read, found, torch.from_numpy(np.tile(kind[use], 2)))

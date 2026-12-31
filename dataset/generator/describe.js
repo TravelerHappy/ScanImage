@@ -1,7 +1,7 @@
 // Lists the language and markings of each test document, so scores can be split by them. Draws nothing.
 // usage: node describe.js <out.csv> [images per type and split]
 const fs = require('fs');
-const types = require('./types'), { context } = require('./lib'), R4 = require('./round4'), R5 = require('./round5'), R9 = require('./round9'), R10 = require('./round10');
+const types = require('./types'), { context } = require('./lib'), R4 = require('./round4'), R5 = require('./round5'), R9 = require('./round9'), R10 = require('./round10'), R11 = require('./round11');
 const n = +(process.argv[3] || 100), rows = ['file,language,marked'];
 for (const round of [3, 4]) for (const t of Object.keys(types)) for (const split of ['val', 'test', 'test_unseen_layout']) for (let i = 0; i < n; i++) {
   const x = context(`${round === 4 ? 'r4/' : ''}${t}/${split}/${i}`), unseen = split === 'test_unseen_layout';
@@ -24,7 +24,7 @@ for (const [t, set] of Object.entries(R5.LAYOUTS)) for (const [s, split] of ['va
   const x = context(`r5/${t}/${split}/${i}`), unseen = s === 2, k = i % set.train.length, plain = (unseen ? set.unseen : set.train[k])(x), html = R4.withOverlay(x, plain, unseen);
   rows.push(`${split}/${t}/r5_${String(i).padStart(4, '0')}_L${unseen ? 'U5' : `R5${k}`}.jpg,${/[ก-๙]/.test(html.replace(/<[^>]*>/g, ' ')) ? 'thai' : 'english'},${html !== plain ? 1 : 0}`);
 }
-for (const [n, R] of [[9, R9], [10, R10]]) for (const [t, set] of Object.entries(R.LAYOUTS)) for (const [s, split] of [[1, 'val'], [2, 'test'], [4, 'check']]) for (let i = 0; i < R.COUNTS[t][s]; i++) {
+for (const [n, R] of [[9, R9], [10, R10], [11, R11]]) for (const [t, set] of Object.entries(R.LAYOUTS)) for (const [s, split] of [[1, 'val'], [2, 'test'], [4, 'check']]) for (let i = 0; i < R.COUNTS[t][s]; i++) {
   const x = context(`r${n}/${t}/${split}/${i}`), k = i % set.train.length, html = R4.withOverlay(x, (s === 4 ? set.check : set.train[k])(x), s === 4);
   rows.push(`${split}/${t}/r${n}_${String(i).padStart(4, '0')}_L${s === 4 ? `C${n}` : `R${n}${k}`}.jpg,${/[ก-๙]/.test(html.replace(/<[^>]*>/g, ' ')) ? 'thai' : 'english'},${html.includes('pointer-events:none') ? 1 : 0}`);
 }

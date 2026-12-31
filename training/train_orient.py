@@ -41,6 +41,7 @@ def turned_lines(data, prep, split, step):
 
 def main(data, prep, out, epochs=6, batch=128):
     torch.manual_seed(0)
+    Path(out).mkdir(parents=True, exist_ok=True)
     lines, val = turned_lines(data, prep, "train", 6), turned_lines(data, prep, "val", 2)
     found = lines.max((3, 4)) > 0
     x = torch.from_numpy(lines[found])

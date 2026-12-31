@@ -11,10 +11,10 @@ if not exist ".venv\Scripts\python.exe" (
 
 echo.
 echo Website: http://127.0.0.1:8000
+echo Loading the models. The browser opens by itself when they are ready.
 echo Keep this window open. Close it to stop the website.
 echo.
-start "" /min cmd /c "timeout /t 6 /nobreak >nul & start http://127.0.0.1:8000"
-".venv\Scripts\python.exe" web\app.py
+".venv\Scripts\python.exe" web\app.py --open
 goto failed
 
 :nopython

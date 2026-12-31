@@ -99,6 +99,8 @@ def loss_of(z, y):
 
 def main(clean, prep, out, epochs=14, start=None, batch=48, lr=1.2e-3):
     torch.manual_seed(0)
+    for folder in (prep, out):
+        Path(folder).mkdir(parents=True, exist_ok=True)
     x, y = sheets(clean, prep)
     held = torch.zeros(len(x), dtype=bool)
     held[::25] = True  # เก็บไว้ดูว่ายังดีขึ้นอยู่ไหม
@@ -108,6 +110,7 @@ def main(clean, prep, out, epochs=14, start=None, batch=48, lr=1.2e-3):
         model.load_state_dict(torch.load(start, weights_only=True)["state"])
         lr /= 3
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=.05)
+    batch = min(batch, len(use))
     steps = len(use) // batch
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda i: min(1, (i + 1) / 300) * (.02 + .49 * (1 + math.cos(math.pi * i / epochs / steps))))
     for epoch in range(epochs):

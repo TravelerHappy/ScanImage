@@ -58,32 +58,29 @@
   "vit": {
    "name": "ViT ขนาดเล็ก",
    "file": "vit.onnx",
-   "test_accuracy": 0.936,
-   "unseen_layout_accuracy": 0.936,
-   "ms_per_image": 909.8
+   "test_accuracy": 0.94,
+   "unseen_layout_accuracy": 0.945,
+   "ms_per_image": 1257.6
   },
   "svm_hog": {
    "name": "SVM + HOG",
-   "file": "svm_hog.joblib",
-   "test_accuracy": 0.816,
-   "unseen_layout_accuracy": 0.768,
-   "ms_per_image": 953.6
+   "file": "svm_hog.npz",
+   "test_accuracy": 0.804,
+   "unseen_layout_accuracy": 0.766,
+   "ms_per_image": 1207.1
   },
   "rf_hog": {
    "name": "Random Forest + HOG",
-   "file": "rf_hog.joblib",
-   "test_accuracy": 0.753,
+   "file": "rf_hog.npz",
+   "test_accuracy": 0.735,
    "unseen_layout_accuracy": 0.744,
-   "ms_per_image": 986.1
+   "ms_per_image": 1383.2
   }
  },
  "scores_note": "วัดจากภาพสังเคราะห์เท่านั้น ยังไม่เคยวัดกับเอกสารจริง",
  "versions": {
   "numpy": "2.5.5",
   "opencv-python-headless": "5.1.0.95",
-  "scikit-image": "0.26.0",
-  "scikit-learn": "1.10.0",
-  "onnxruntime": "1.32.0",
-  "joblib": "1.6.0"
+  "onnxruntime": "1.32.0"
  }
 }
